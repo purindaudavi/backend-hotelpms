@@ -36,6 +36,8 @@ const CreateEventSchema = new mongoose.Schema(
       required: [true, "Event date is required."],
       index: true
     },
+    // Missing on older records; those events end on their start date.
+    end_date: { type: Date },
     start_time: {
       type: String,
       required: [true, "Start time is required."],
@@ -48,7 +50,7 @@ const CreateEventSchema = new mongoose.Schema(
     },
     owner: {
       type: String,
-      required: [true, "Event owner is required."],
+      required: [true, "Event organiser is required."],
       trim: true,
       maxlength: 120
     },
@@ -87,6 +89,7 @@ const CreateEventSchema = new mongoose.Schema(
     optimisticConcurrency: true,
     toJSON: {
       transform(_document, result) {
+        result.end_date = result.end_date || result.event_date;
         result.version = result.__v;
         delete result.__v;
         delete result.venue_key;
@@ -129,12 +132,20 @@ CreateEventSchema.pre("validate", function normalizeAndValidateEvent() {
 
   if (this.event_date instanceof Date && !Number.isNaN(this.event_date.getTime())) {
     this.event_date.setUTCHours(0, 0, 0, 0);
+    if (!this.end_date) this.end_date = new Date(this.event_date);
+  }
+  if (this.end_date instanceof Date && !Number.isNaN(this.end_date.getTime())) {
+    this.end_date.setUTCHours(0, 0, 0, 0);
+    const days = (this.end_date - this.event_date) / 86400000;
+    if (days < 0 || days > 1) {
+      this.invalidate("end_date", "End date must be the start date or the following day.");
+    }
   }
 
   if (
     TIME_PATTERN.test(this.start_time || "") &&
     TIME_PATTERN.test(this.end_time || "") &&
-    this.end_time <= this.start_time
+    +this.end_date === +this.event_date && this.end_time <= this.start_time
   ) {
     this.invalidate("end_time", "End time must be later than start time.");
   }

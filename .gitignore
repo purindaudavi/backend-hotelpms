@@ -7,3 +7,7 @@ tmp/
 .tmp-*.png
 output/pdf/
 docs/
+# Keep the event workflow handoff with its implementation and tests.
+!docs/
+docs/*
+!docs/create-events.md

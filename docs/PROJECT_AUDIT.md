@@ -10,6 +10,22 @@
   finished monthly-subscription product. OTA integration is only one remaining
   part of the work.
 
+## Event workflow fixes: 2026-11-29
+
+Create event now protects concurrent venue reservations with the existing MongoDB
+transaction guard, rejects stale edits/deletes, records activity, supports explicit
+overnight end dates, and uses the property's timezone without shifted calendar
+dates. Venues can be entered by name; the organiser defaults to the signed-in
+user. Front Desk can manage events; Finance/Housekeeping cannot. The Create event
+button uses the visible property accent colour. Existing events are preserved.
+Events schedule venues and do not create room reservations or invoices.
+
+Validated with 355 backend tests, seven frontend event tests, TypeScript, four
+browser viewport/theme combinations, and eight scenarios against an isolated
+local MongoDB replica set (five simultaneous same-venue saves: one accepted,
+four rejected). Atlas was unreachable, so existing hotel data was not changed.
+See [workflow, tests and remaining limits](create-events.md).
+
 ## Financials 2 comparison view: 2026-11-05
 
 An additional **Financials 2** sidebar entry now opens a unified comparison view:

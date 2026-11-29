@@ -24,6 +24,7 @@ const BookingAuditLogSchema = new mongoose.Schema(
       enum: [
         "reservation",
         "business_block",
+        "event",
         "invoice",
         "credit_note",
         "refund",
