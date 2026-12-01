@@ -133,7 +133,8 @@ async function quoteRatePlan({
   const mealAllocation = await resolveMealAllocationForQuote({
     plan,
     propertyId,
-    stayDates
+    stayDates,
+    session
   });
 
   return {
@@ -209,7 +210,7 @@ function money(value) {
   return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 }
 
-async function resolveMealAllocationForQuote({ plan, propertyId, stayDates }) {
+async function resolveMealAllocationForQuote({ plan, propertyId, stayDates, session }) {
   if (plan.meal_plan === "Room Only") return null;
   if (!plan.meal_allocation_id) {
     throw httpError(
@@ -218,10 +219,12 @@ async function resolveMealAllocationForQuote({ plan, propertyId, stayDates }) {
       "MEAL_ALLOCATION_NOT_CONFIGURED"
     );
   }
-  const allocation = await MealAllocation.findOne({
+  const allocationQuery = MealAllocation.findOne({
     _id: plan.meal_allocation_id,
     property_id: propertyId
   });
+  if (session) allocationQuery.session(session);
+  const allocation = await allocationQuery;
   if (!allocation || !allocation.active) {
     throw httpError(409, "The linked meal allocation is unavailable.", "MEAL_ALLOCATION_UNAVAILABLE");
   }

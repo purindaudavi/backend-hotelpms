@@ -10,10 +10,13 @@ async function getIbeSettings(propertyId) {
 async function saveIbeSettings(propertyId, version, input) {
   if (!Number.isSafeInteger(version) || version < 0) invalid("A valid settings version is required.");
   const settings = validateIbeSettings(input);
-  if (settings.config.ibeActive && settings.publicRatePlanId) {
+  if (settings.config.ibeActive) {
     if (!settings.config.payAtProperty) invalid("Enable Pay at the Property to publish the booking page.");
-    if (!await RatePlan.exists(publicRatePlanFilter(propertyId, settings.publicRatePlanId))) {
-      invalid("Choose an active Room Only rate plan from this property.");
+    if (!settings.publicRatePlanIds.length) invalid("Select at least one website pricing plan.");
+    for (const planId of settings.publicRatePlanIds) {
+      if (!await RatePlan.exists(publicRatePlanFilter(propertyId, planId))) {
+        invalid("Choose active website pricing plans from this property.");
+      }
     }
   }
   if (version === 0) {
@@ -35,11 +38,18 @@ async function saveIbeSettings(propertyId, version, input) {
 }
 
 function serialize(record) {
-  return { version: record.version, settings: record.settings };
+  const publicRatePlanIds = selectedPublicRatePlanIds(record.settings);
+  return { version: record.version, settings: { ...record.settings, publicRatePlanIds, publicRatePlanId: publicRatePlanIds[0] || "" } };
 }
 
 function publicRatePlanFilter(propertyId, planId) {
-  return { _id: planId, property_id: propertyId, active: true, meal_plan: "Room Only" };
+  return { _id: planId, property_id: propertyId, active: true };
+}
+
+// An explicit empty selection must not fall back to a previously selected plan.
+function selectedPublicRatePlanIds(settings) {
+  if (Array.isArray(settings?.publicRatePlanIds)) return settings.publicRatePlanIds;
+  return settings?.publicRatePlanId ? [settings.publicRatePlanId] : [];
 }
 
 function validateIbeSettings(input) {
@@ -59,8 +69,12 @@ function validateIbeSettings(input) {
   const config = object(settings.config, "Booking settings");
   const policies = object(settings.policies, "Policies");
   const smart = object(settings.smartPricing, "Smart pricing");
-  const publicRatePlanId = text(settings.publicRatePlanId ?? "", "Online booking rate plan", 24).toLowerCase();
-  if (publicRatePlanId && !/^[a-f\d]{24}$/.test(publicRatePlanId)) invalid("Choose a valid online booking rate plan.");
+  if (settings.publicRatePlanIds !== undefined && !Array.isArray(settings.publicRatePlanIds)) invalid("Choose valid website pricing plans.");
+  const publicRatePlanIds = selectedPublicRatePlanIds(settings);
+  if (publicRatePlanIds.length > 20 || publicRatePlanIds.some((id) => typeof id !== "string" || !/^[a-f\d]{24}$/i.test(id))) {
+    invalid("Choose up to 20 valid website pricing plans.");
+  }
+  const normalizedPlanIds = [...new Set(publicRatePlanIds.map((id) => id.toLowerCase()))];
   const headerColour = text(config.headerColour, "Header colour", 7);
   if (!/^#[a-f\d]{6}$/i.test(headerColour)) invalid("Enter a header colour in #RRGGBB format.");
   const childAgeMin = number(config.childAgeMin, "Minimum child age", 0, 18, true);
@@ -83,7 +97,8 @@ function validateIbeSettings(input) {
   return {
     publicSharing,
     websiteOrigin,
-    publicRatePlanId,
+    publicRatePlanIds: normalizedPlanIds,
+    publicRatePlanId: normalizedPlanIds[0] || "",
     config: {
       headerColour,
       ibeActive: boolean(config.ibeActive, "IBE Active"),
@@ -233,4 +248,4 @@ function conflict() {
   });
 }
 
-module.exports = { getIbeSettings, saveIbeSettings, publicRatePlanFilter };
+module.exports = { getIbeSettings, saveIbeSettings, publicRatePlanFilter, selectedPublicRatePlanIds };

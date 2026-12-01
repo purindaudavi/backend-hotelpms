@@ -11,6 +11,7 @@ const setup = {
   websiteOrigin: "",
   publicSharing: { hotelDetails: true, branding: true, stayTimes: true, policies: true, roomDetails: true, availability: true, bookings: true },
   publicRatePlanId: "",
+  publicRatePlanIds: [],
   config: {
     headerColour: "#224466", ibeActive: false, allowPay50: false, payAtProperty: true,
     allowPayLater: false, payLaterDays: 0, childFriendly: false, childAgeMin: 0, childAgeMax: 0
@@ -99,7 +100,7 @@ test("IBE settings are property scoped, validated, and saved with version checks
   assert.deepEqual(await (await request(admin)).json(), { version: 1, settings: setup });
   assert.deepEqual(await (await request(other, { property: "hotel-two" })).json(), { version: 0, settings: null });
 
-  const nextSetup = { ...setup, minStayRules: {}, config: { ...setup.config, ibeActive: true } };
+  const nextSetup = { ...setup, minStayRules: {} };
   const update = { method: "PUT", body: { version: 1, settings: nextSetup } };
   assert.deepEqual(await (await request(admin, update)).json(), { version: 2, settings: nextSetup });
   const stale = await request(owner, { method: "PUT", body: { version: 1, settings: setup } });
@@ -108,7 +109,7 @@ test("IBE settings are property scoped, validated, and saved with version checks
   assert.deepEqual(await (await request(owner)).json(), { version: 2, settings: nextSetup });
 
   const publicRatePlanId = String(new mongoose.Types.ObjectId());
-  const publish = { ...nextSetup, publicRatePlanId };
+  const publish = { ...nextSetup, publicRatePlanId, publicRatePlanIds: [publicRatePlanId], config: { ...setup.config, ibeActive: true } };
   const planLookup = t.mock.method(RatePlan, "exists", async (filter) => filter.property_id === "hotel-one");
   assert.equal((await request(owner, { method: "PUT", body: { version: 2, settings: {
     ...publish, config: { ...publish.config, payAtProperty: false }
@@ -116,6 +117,16 @@ test("IBE settings are property scoped, validated, and saved with version checks
   assert.equal((await request(other, { property: "hotel-two", method: "PUT", body: { version: 0, settings: publish } })).status, 400);
   assert.deepEqual(await (await request(owner, { method: "PUT", body: { version: 2, settings: publish } })).json(), { version: 3, settings: publish });
   assert.deepEqual(planLookup.mock.calls.map((call) => call.arguments[0]), ["hotel-two", "hotel-one"].map((property_id) => ({
-    _id: publicRatePlanId, property_id, active: true, meal_plan: "Room Only"
+    _id: publicRatePlanId, property_id, active: true
   })));
+  const breakfastPlanId = String(new mongoose.Types.ObjectId());
+  const multiple = { ...publish, publicRatePlanIds: [publicRatePlanId, breakfastPlanId] };
+  assert.equal((await request(owner, { method: "PUT", body: { version: 3, settings: multiple } })).status, 200);
+  assert.deepEqual((await (await request(owner)).json()).settings.publicRatePlanIds, [publicRatePlanId, breakfastPlanId]);
+  for (const publicRatePlanIds of [[], ["bad"], "not an array", Array(21).fill(publicRatePlanId)]) {
+    assert.equal((await request(owner, { method: "PUT", body: { version: 4, settings: { ...publish, publicRatePlanIds } } })).status, 400);
+  }
+  const { publicRatePlanIds: _ids, ...legacy } = publish;
+  assert.equal((await request(owner, { method: "PUT", body: { version: 4, settings: legacy } })).status, 200);
+  assert.deepEqual((await (await request(owner)).json()).settings.publicRatePlanIds, [publicRatePlanId]);
 });

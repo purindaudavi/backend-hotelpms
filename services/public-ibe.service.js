@@ -5,7 +5,8 @@ const { RatePlan } = require("../db_models/rates.model");
 const Reservation = require("../db_models/booking.model");
 const Guest = require("../db_models/guest.model");
 const { money } = require("../db_models/invoice.model");
-const { publicRatePlanFilter } = require("./ibe-settings.service");
+const { publicRatePlanFilter, selectedPublicRatePlanIds } = require("./ibe-settings.service");
+const { snapshotMealAllocation, mealAllocationNightlyTotal } = require("./meal-allocation.service");
 const { quoteRatePlan } = require("./rate-quote.service");
 const { validateReservationInventory } = require("./booking-availability.service");
 const { withInventoryTransaction } = require("./inventory-transaction.service");
@@ -24,7 +25,7 @@ async function loadPublicProperty(propertyId, session = null, includeBranding = 
   const property = await Property.findOne({ property_id: propertyId, status: "active" }, { info: 1 }).session(session).lean();
   if (!property) unavailable();
   const projection = {
-    "settings.config": 1, "settings.publicRatePlanId": 1,
+    "settings.config": 1, "settings.publicRatePlanId": 1, "settings.publicRatePlanIds": 1,
     "settings.minStayRules": 1, "settings.policies": 1, "settings.publicSharing": 1
   };
   if (includeBranding) {
@@ -34,11 +35,17 @@ async function loadPublicProperty(propertyId, session = null, includeBranding = 
     });
   }
   const settings = (await IbeSettings.findById(propertyId, projection).session(session).lean())?.settings;
-  if (!settings?.config?.ibeActive || !settings.config.payAtProperty || !OBJECT_ID.test(settings.publicRatePlanId)) unavailable();
-  const plan = await RatePlan.findOne(publicRatePlanFilter(propertyId, settings.publicRatePlanId))
-    .select("room_type_rates.room_type_id").session(session).lean();
-  if (!plan) unavailable();
-  return { info: property.info, settings, plan, today: todayAt(property.info.timezone) };
+  const planIds = selectedPublicRatePlanIds(settings);
+  if (!settings?.config?.ibeActive || !settings.config.payAtProperty || !planIds.length || planIds.length > 20 || planIds.some((id) => typeof id !== "string" || !OBJECT_ID.test(id))) unavailable();
+  const plans = [];
+  // MongoDB transaction sessions must not run concurrent database operations.
+  for (const id of planIds) {
+    const plan = await RatePlan.findOne(publicRatePlanFilter(propertyId, id))
+      .select("room_type_rates.room_type_id").session(session).lean();
+    if (plan) plans.push(plan);
+  }
+  if (!plans.length) unavailable();
+  return { info: property.info, settings, plans, today: todayAt(property.info.timezone) };
 }
 
 async function publicPropertyDetails(propertyId) {
@@ -69,11 +76,12 @@ async function searchPublicRooms(propertyId, input) {
   const context = await loadPublicProperty(propertyId);
   requireSharing(context.settings, "availability");
   const stay = parseStay(input, context);
-  const roomIds = [...new Set(context.plan.room_type_rates.map((entry) => String(entry.room_type_id)))];
+  const choices = context.plans.flatMap((plan) => [...new Set(plan.room_type_rates.map((entry) => String(entry.room_type_id)))]
+    .map((roomTypeId) => ({ roomTypeId, ratePlanId: String(plan._id) })));
   const offers = [];
-  for (let index = 0; index < roomIds.length; index += 4) {
-    const batch = roomIds.slice(index, index + 4);
-    const results = await Promise.allSettled(batch.map((roomTypeId) => quoteAvailableRoom(propertyId, context, stay, roomTypeId)));
+  for (let index = 0; index < choices.length; index += 4) {
+    const batch = choices.slice(index, index + 4);
+    const results = await Promise.allSettled(batch.map(({ roomTypeId, ratePlanId }) => quoteAvailableRoom(propertyId, context, stay, roomTypeId, ratePlanId)));
     for (const result of results) {
       if (result.status === "fulfilled") offers.push(result.value.offer);
       else if (![404, 409].includes(result.reason.statusCode)) throw result.reason;
@@ -92,10 +100,14 @@ async function createPublicBooking(propertyId, input) {
     throw fail(400, "Search for a room and select its latest offer before booking.");
   }
   const context = await loadPublicProperty(propertyId);
+  // Old websites may omit the ID only when exactly one plan is published.
+  const ratePlanId = input?.ratePlanId === undefined && context.plans.length === 1
+    ? String(context.plans[0]._id) : typeof input?.ratePlanId === "string" ? input.ratePlanId.toLowerCase() : "";
+  if (!OBJECT_ID.test(ratePlanId)) throw fail(400, "Select a website pricing plan with your room.");
   const stay = parseStay(input, context, { checkCurrentDates: false });
   const booker = await parseContact(propertyId, input.guest);
   const id = hash([propertyId, requestKey.toLowerCase()]).slice(0, 24);
-  const fingerprint = hash([stay, roomTypeId, offerKey, booker]);
+  const fingerprint = hash([stay, roomTypeId, ratePlanId, offerKey, booker]);
   return withInventoryTransaction(propertyId, async (session) => {
     const published = await loadPublicProperty(propertyId, session);
     const existing = await Reservation.findOne({ _id: id, property_id: propertyId })
@@ -111,7 +123,7 @@ async function createPublicBooking(propertyId, input) {
     parseStay(input, published);
     let quoted;
     try {
-      quoted = await quoteAvailableRoom(propertyId, published, stay, roomTypeId, session);
+      quoted = await quoteAvailableRoom(propertyId, published, stay, roomTypeId, ratePlanId, session);
     } catch (error) {
       if ([404, 409].includes(error.statusCode)) throw fail(409, "That room is no longer available for this stay. Search again.");
       throw error;
@@ -144,6 +156,7 @@ async function createPublicBooking(propertyId, input) {
         rate_plan_id: String(quote.rate_plan_id),
         rate_plan_name: quote.rate_plan_name,
         meal_plan: quote.meal_plan,
+        ...(quote.meal_allocation ? { meal_allocation_snapshot: snapshotMealAllocation(quote.meal_allocation) } : {}),
         currency: offer.currency,
         original_nightly_rate: money(quote.average_nightly_rate),
         effective_nightly_rate: money(quote.average_nightly_rate)
@@ -153,22 +166,22 @@ async function createPublicBooking(propertyId, input) {
       rate_plan_name: quote.rate_plan_name,
       meal_plan: quote.meal_plan,
       refundable: quote.refundable,
-      cancellation_policy: (published.settings.policies?.cancellationPolicy || quote.cancellation_policy).slice(0, 3000),
+      cancellation_policy: (quote.cancellation_policy || published.settings.policies?.cancellationPolicy || "").slice(0, 3000),
       financial_summary: { room_total: offer.total, grand_total: offer.total, paid_total: 0 },
       created_by: WEBSITE_ACTOR,
       updated_by: WEBSITE_ACTOR
     });
     await reservation.save({ session });
 
-    const [accommodation] = buildAccommodationLines(reservation);
-    const lineItems = quote.nightly_rates.map((rate) => ({
-      ...accommodation,
-      service_date: new Date(rate.date),
-      exact_service_date: true,
-      description: offer.roomName + " - " + rate.date,
-      quantity: 1,
-      unit_price: rate.amount
-    }));
+    // Preserve exact service dates and split included meals inside each night's
+    // quoted total. An inclusive meal is never charged a second time.
+    const lineItems = quote.nightly_rates.flatMap((rate) => {
+      const checkIn = new Date(rate.date);
+      return buildAccommodationLines({
+        check_in: checkIn, check_out: new Date(checkIn.getTime() + DAY),
+        rooms: [{ ...reservation.rooms[0].toObject(), effective_nightly_rate: rate.amount }]
+      }).map((line) => ({ ...line, exact_service_date: true, description: line.description + " - " + rate.date }));
+    });
     await ensureInvoiceForConfirmedReservation({ reservation, session, lineItems, billingSnapshot: booker });
     await writeAuditLog({
       propertyId, entityType: "reservation", entityId: reservation._id,
@@ -179,9 +192,15 @@ async function createPublicBooking(propertyId, input) {
   });
 }
 
-async function quoteAvailableRoom(propertyId, context, stay, roomTypeId, session = null) {
-  const quote = await quoteRatePlan({ ...stay, propertyId, ratePlanId: String(context.plan._id), roomTypeId, session });
-  if (quote.meal_plan !== "Room Only") throw fail(409, "This rate is unavailable.");
+async function quoteAvailableRoom(propertyId, context, stay, roomTypeId, ratePlanId, session = null) {
+  const plan = context.plans.find((entry) => String(entry._id) === ratePlanId);
+  if (!plan || !plan.room_type_rates.some((entry) => String(entry.room_type_id) === roomTypeId)) throw fail(409, "This website pricing plan is unavailable.");
+  const quote = await quoteRatePlan({ ...stay, propertyId, ratePlanId, roomTypeId, session });
+  if (quote.meal_allocation) {
+    const mealTotal = mealAllocationNightlyTotal({ adultAmounts: quote.meal_allocation.adult_amounts,
+      childAmounts: quote.meal_allocation.child_amounts, adults: stay.adults, children: stay.children });
+    if (quote.nightly_rates.some((rate) => mealTotal > rate.amount)) throw fail(409, "This meal-inclusive rate is unavailable for these dates.");
+  }
   const rules = context.settings.minStayRules || {};
   if (quote.nightly_rates.some(({ date }) => quote.nights < (rules[roomTypeId + "::" + date] || 0))) {
     throw fail(409, "A longer stay is required for this room.");
@@ -195,6 +214,9 @@ async function quoteAvailableRoom(propertyId, context, stay, roomTypeId, session
   const offer = {
     roomTypeId,
     roomName: quote.room_type_name,
+    ratePlanId: String(quote.rate_plan_id),
+    ratePlanName: quote.rate_plan_name,
+    mealPlan: quote.meal_plan,
     nights: quote.nights,
     currency: quote.currency,
     total: money(quote.total),
@@ -204,12 +226,13 @@ async function quoteAvailableRoom(propertyId, context, stay, roomTypeId, session
     } : {}),
     ...(sharing.policies ? {
       refundable: quote.refundable,
-      cancellationPolicy: (context.settings.policies?.cancellationPolicy || quote.cancellation_policy).slice(0, 3000),
+      cancellationPolicy: (quote.cancellation_policy || context.settings.policies?.cancellationPolicy || "").slice(0, 3000),
       conditions: [context.settings.policies?.childPolicy, context.settings.policies?.taxPolicy].filter(Boolean)
     } : {}),
     offerKey: ""
   };
-  offer.offerKey = hash([propertyId, stay, String(quote.rate_plan_id), offer, quote.nightly_rates.map(({ amount }) => amount)]);
+  offer.offerKey = hash([propertyId, stay, String(quote.rate_plan_id), offer, quote.nightly_rates.map(({ amount }) => amount),
+    quote.refundable, quote.cancellation_policy, quote.meal_allocation]);
   return { quote, offer, room };
 }
 
@@ -268,6 +291,9 @@ function bookingReceipt(reservation, propertyName, settings) {
     reference: reservation.reservation_no,
     ...(sharingFor(settings).hotelDetails ? { propertyName } : {}),
     roomName: reservation.rooms[0]?.room_type_name || "",
+    ratePlanId: reservation.rate_plan_id,
+    ratePlanName: reservation.rate_plan_name,
+    mealPlan: reservation.meal_plan,
     checkIn: reservation.check_in.toISOString().slice(0, 10),
     checkOut: reservation.check_out.toISOString().slice(0, 10),
     status: reservation.status,
