@@ -1619,6 +1619,7 @@ function serializeReservationSummary(reservation) {
     currency: value.currency,
     financial_summary: value.financial_summary,
     email_delivery: value.email_delivery,
+    website_payment: value.website_payment,
     balance: value.balance,
     version: value.version
   };
@@ -1690,7 +1691,11 @@ async function findReservation(req, session, reservationId = req.params.reservat
     property_id: propertyId,
     deleted_at: { $exists: false }
   };
-  return Reservation.findOne(query).session(session || null);
+  const reservation = await Reservation.findOne(query).session(session || null);
+  if (session && !["GET", "HEAD"].includes(req.method)) {
+    require("../services/ibe-payment-state.service").assertOnlineBookingMutable(reservation);
+  }
+  return reservation;
 }
 
 async function findBusinessBlock(req, session) {

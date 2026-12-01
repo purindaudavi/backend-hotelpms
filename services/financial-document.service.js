@@ -101,7 +101,7 @@ function capitalize(value) {
 }
 
 async function refreshInvoiceBalances(invoice, session) {
-  const [payments, issuedCredits, completedRefunds] = await Promise.all([
+  const [payments, issuedCredits, completedRefunds] = await readRecords([
     ReservationPayment.find({
       property_id: invoice.property_id,
       invoice_id: invoice._id,
@@ -117,7 +117,7 @@ async function refreshInvoiceBalances(invoice, session) {
       invoice_id: invoice._id,
       status: "completed"
     }).session(session)
-  ]);
+  ], session);
 
   const received = payments.reduce(
     (total, payment) => total + (payment.status === "refunded" ? -payment.amount : payment.amount),
@@ -138,7 +138,7 @@ async function refreshInvoiceBalances(invoice, session) {
 }
 
 async function refreshReservationPaidTotal(reservationId, propertyId, session) {
-  const [reservation, payments, refunds] = await Promise.all([
+  const [reservation, payments, refunds] = await readRecords([
     Reservation.findOne({ _id: reservationId, property_id: propertyId }).session(session),
     ReservationPayment.find({
       property_id: propertyId,
@@ -150,7 +150,7 @@ async function refreshReservationPaidTotal(reservationId, propertyId, session) {
       reservation_id: reservationId,
       status: "completed"
     }).session(session)
-  ]);
+  ], session);
   if (!reservation) return null;
   const received = payments.reduce(
     (total, payment) => total + (payment.status === "refunded" ? -payment.amount : payment.amount),
@@ -168,6 +168,13 @@ function calculatedInvoiceStatus(invoice) {
   if (invoice.paid_amount >= adjustedTotal && adjustedTotal > 0) return "paid";
   if (invoice.paid_amount > 0) return "partially_paid";
   return "issued";
+}
+
+async function readRecords(queries, session) {
+  if (!session) return Promise.all(queries);
+  const values = [];
+  for (const query of queries) values.push(await query);
+  return values;
 }
 
 function serializeFinancialDocument(document) {

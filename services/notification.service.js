@@ -14,6 +14,13 @@ const FRONT_DESK_NOTIFICATION_TYPES = Object.freeze(["booking", "invoice", "paym
 
 const notificationSources = [
   {
+    type: "website_payment_review", model: Reservation,
+    select: "reservation_no booker.name website_payment updated_at",
+    build: (record, propertyId) => ({ title: "Online payment needs review",
+      message: joinDetails(record.reservation_no, record.booker?.name, "A late or additional payment was reported. Check payment evidence before rebooking or refunding."),
+      reference: record.reservation_no, href: entityHref(propertyId, "reservation/bookings", record.reservation_no) })
+  },
+  {
     type: "money_request", model: require("../db_models/money-request-event.model"),
     select: "request_id request_no title message created_at",
     build: (record, propertyId) => ({ title: record.title, message: record.message, reference: record.request_no,
@@ -132,6 +139,7 @@ function notificationTypesForRole(role) {
 
 function sourceFilter(propertyId, type, role, audience) {
   const filter = { property_id: propertyId };
+  if (type === "website_payment_review") filter["website_payment.needs_review"] = true;
   if (type === "money_request") filter.audience_ids = audience?.user_id || { $in: [] };
   if (role === "front_desk") {
     if (type === "booking") filter.deleted_at = { $exists: false };
@@ -150,7 +158,7 @@ async function listPropertyNotifications(propertyId, limit = 30, role, audience)
   const batches = await Promise.all(sources.map(async (source) => {
     const records = await source.model
       .find(sourceFilter(propertyId, source.type, role, audience))
-      .sort({ created_at: -1 })
+      .sort(source.type === "website_payment_review" ? { updated_at: -1 } : { created_at: -1 })
       .limit(perSourceLimit)
       .select(source.select)
       .lean();
@@ -180,7 +188,7 @@ function buildNotification(source, record, propertyId) {
     id: `${source.type}:${String(record._id)}`,
     type: source.type,
     ...details,
-    timestamp: new Date(record.created_at || record.posted_at || Date.now()).toISOString()
+    timestamp: new Date(record.created_at || record.posted_at || record.updated_at || Date.now()).toISOString()
   };
 }
 

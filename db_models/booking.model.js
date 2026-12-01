@@ -319,6 +319,19 @@ const ReservationSchema = new mongoose.Schema(
       default: undefined
     },
     website_booking_fingerprint: { type: String, select: false },
+    website_payment: {
+      type: new mongoose.Schema({
+        mode: { type: String, enum: ["online"], required: true },
+        status: { type: String, enum: ["pending", "paid", "expired", "review_required"], required: true },
+        expires_at: { type: Date, required: true },
+        needs_review: { type: Boolean, default: false },
+        provider: String,
+        reference: String,
+        paid_at: Date
+      }, { _id: false }),
+      default: undefined
+    },
+    website_invoice_lines: { type: [mongoose.Schema.Types.Mixed], select: false, default: undefined },
     tour_number: { type: String, trim: true, maxlength: 120, default: "" },
     group_name: { type: String, trim: true, maxlength: 150, default: "" },
     travel_agent: { type: TravelAgentSchema, default: () => ({}) },
@@ -414,6 +427,7 @@ ReservationSchema.index(
 );
 ReservationSchema.index({ property_id: 1, status: 1, check_in: 1 });
 ReservationSchema.index({ property_id: 1, check_in: 1, check_out: 1, status: 1 });
+ReservationSchema.index({ "website_payment.status": 1, "website_payment.expires_at": 1 });
 ReservationSchema.index({ property_id: 1, booking_reference: 1 });
 ReservationSchema.index(
   {

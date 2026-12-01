@@ -103,6 +103,8 @@ router.post("/", asyncHandler(async (req, res) => {
     }).session(session);
     if (!reservation) throw notFound("Reservation not found.");
 
+    require("../services/ibe-payment-state.service").assertOnlineBookingMutable(reservation);
+
     let originalInvoice;
     if (override) {
       const invoices = await linkedInvoices(reservation, session);

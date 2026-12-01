@@ -2,6 +2,7 @@
 const { publicPropertyDetails, searchPublicRooms, createPublicBooking } = require("../services/public-ibe.service");
 const { recordIbeActivity } = require("../services/ibe-api-activity.service");
 const { authenticateWebsiteKey } = require("../services/ibe-website-key.service");
+const { updateWebsitePayment, getWebsitePaymentStatus } = require("../services/ibe-payment.service");
 
 const router = express.Router();
 const limits = new Map();
@@ -17,9 +18,10 @@ router.use((req, res, next) => {
     }
     nextPrune = now + WINDOW_MS;
   }
-  const key = req.ip + ":" + req.method;
+  const paymentUpdate = /\/bookings\/RES-WEB-[A-F\d]{16}\/payment-status$/.test(req.path);
+  const key = req.ip + ":" + req.method + (paymentUpdate ? ":payment" : "");
   const entry = limits.get(key);
-  if ((!entry && limits.size >= 10_000) || (entry?.expires > now && entry.count >= (req.method === "POST" ? 10 : 60))) {
+  if ((!entry && limits.size >= 10_000) || (entry?.expires > now && entry.count >= (paymentUpdate ? 120 : req.method === "POST" ? 10 : 60))) {
     return res.set("Retry-After", "60").status(429).json({ message: "Too many attempts. Try again in a minute." });
   }
   if (entry?.expires > now) entry.count++;
@@ -52,6 +54,23 @@ router.get("/:propertyId", async (req, res) => {
     await recordIbeActivity(req, "request_failed", error.statusCode || 503);
     throw error;
   }
+});
+
+// Hotel-server integration only. Never proxy this endpoint from a public form.
+router.post("/:propertyId/bookings/:reference/payment-status", express.json({ limit: "4kb" }), async (req, res) => {
+  try {
+    const result = await updateWebsitePayment(req.params.propertyId, req.params.reference, req.body, req.ibeIntegration);
+    const status = result.outcome === "review_required" ? 202 : 200;
+    await recordIbeActivity(req, "payment_update", status, { reservation_no: result.reference });
+    res.status(status).json(result);
+  } catch (error) {
+    await recordIbeActivity(req, "request_failed", error.statusCode || 503);
+    throw error;
+  }
+});
+
+router.get("/:propertyId/bookings/:reference/payment-status", async (req, res) => {
+  res.json(await getWebsitePaymentStatus(req.params.propertyId, req.params.reference));
 });
 
 router.get("/:propertyId/availability", async (req, res) => {
@@ -87,7 +106,7 @@ router.use((_req, res) => res.status(404).json({ message: "Booking page unavaila
 
 router.use((error, _req, res, next) => {
   if (res.headersSent) return next(error);
-  if ([400, 403, 404, 409, 413].includes(error.statusCode)) {
+  if ([400, 401, 403, 404, 409, 413].includes(error.statusCode)) {
     const message = error.type ? "Invalid booking request." : error.message;
     return res.status(error.statusCode).json({ message });
   }

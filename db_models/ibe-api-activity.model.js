@@ -2,7 +2,7 @@ const mongoose = require("mongoose");
 
 const schema = new mongoose.Schema({
   property_id: { type: String, required: true, maxlength: 100 },
-  operation: { type: String, required: true, enum: ["hotel_details", "availability", "booking_created", "booking_retrieved", "booking_failed", "request_failed"] },
+  operation: { type: String, required: true, enum: ["hotel_details", "availability", "booking_created", "booking_retrieved", "booking_failed", "request_failed", "payment_update"] },
   origin: { type: String, default: "", maxlength: 300 },
   integration_id: { type: String, default: "", maxlength: 24 },
   integration_name: { type: String, default: "", maxlength: 100 },
