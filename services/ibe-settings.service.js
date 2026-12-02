@@ -11,7 +11,7 @@ async function saveIbeSettings(propertyId, version, input) {
   if (!Number.isSafeInteger(version) || version < 0) invalid("A valid settings version is required.");
   const settings = validateIbeSettings(input);
   if (settings.config.ibeActive) {
-    if (!settings.config.payAtProperty) invalid("Enable Pay at the Property to publish the booking page.");
+    if (settings.config.payAtProperty === settings.config.payOnline) invalid("Choose either Pay Online or Pay at the Property to publish the booking page.");
     if (!settings.publicRatePlanIds.length) invalid("Select at least one website pricing plan.");
     for (const planId of settings.publicRatePlanIds) {
       if (!await RatePlan.exists(publicRatePlanFilter(propertyId, planId))) {
@@ -104,6 +104,7 @@ function validateIbeSettings(input) {
       ibeActive: boolean(config.ibeActive, "IBE Active"),
       allowPay50: boolean(config.allowPay50, "Allow Pay 50%"),
       payAtProperty: boolean(config.payAtProperty, "Pay at the Property"),
+      payOnline: config.payOnline === undefined ? false : boolean(config.payOnline, "Pay Online"),
       allowPayLater: boolean(config.allowPayLater, "Allow Pay Later"),
       payLaterDays: number(config.payLaterDays, "Pay Later Days", 0, 365, true),
       childFriendly: boolean(config.childFriendly, "Child Friendly"),

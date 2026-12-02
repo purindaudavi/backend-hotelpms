@@ -121,9 +121,16 @@ app.use((error, _req, res, _next) => {
 
 async function startServer() {
   await connectDatabase();
-  return app.listen(port, () => {
+  // Build the idempotency index before accepting payment callbacks.
+  await require("./db_models/ibe-payment-event.model").init();
+  await require("./db_models/booking.model").init();
+  const stopPaymentJob = require("./services/ibe-payment-job.service").startIbePaymentJob();
+  const server = app.listen(port, () => {
     console.log(`Server is running on port ${port}`);
   });
+  server.stopPaymentJob = stopPaymentJob;
+  server.once("close", () => { void stopPaymentJob(); });
+  return server;
 }
 
 if (require.main === module) {
@@ -142,6 +149,7 @@ if (require.main === module) {
     console.log(`${signal} received. Closing server.`);
     if (server) {
       await new Promise((resolve) => server.close(resolve));
+      await server.stopPaymentJob?.();
     }
     await disconnectDatabase();
     process.exit(0);

@@ -15,6 +15,7 @@ const { ensureInvoiceForConfirmedReservation } = require("./invoice-automation.s
 const { writeAuditLog } = require("./booking-audit.service");
 const RoomType = require("../db_models/rooms.model");
 const { sharingFor, requireSharing } = require("./ibe-sharing.service");
+const { PAYMENT_HOLD_MS, onlinePaymentMode, paymentSummary } = require("./ibe-payment-state.service");
 
 const DAY = 86_400_000;
 const OBJECT_ID = /^[a-f\d]{24}$/i;
@@ -36,7 +37,7 @@ async function loadPublicProperty(propertyId, session = null, includeBranding = 
   }
   const settings = (await IbeSettings.findById(propertyId, projection).session(session).lean())?.settings;
   const planIds = selectedPublicRatePlanIds(settings);
-  if (!settings?.config?.ibeActive || !settings.config.payAtProperty || !planIds.length || planIds.length > 20 || planIds.some((id) => typeof id !== "string" || !OBJECT_ID.test(id))) unavailable();
+  if (!settings?.config?.ibeActive || (!settings.config.payAtProperty && !onlinePaymentMode(settings)) || (settings.config.payAtProperty && settings.config.payOnline) || !planIds.length || planIds.length > 20 || planIds.some((id) => typeof id !== "string" || !OBJECT_ID.test(id))) unavailable();
   const plans = [];
   // MongoDB transaction sessions must not run concurrent database operations.
   for (const id of planIds) {
@@ -53,6 +54,8 @@ async function publicPropertyDetails(propertyId) {
   const sharing = sharingFor(settings);
   return {
     today,
+    paymentMode: onlinePaymentMode(settings) ? "online" : "at_property",
+    paymentWindowMinutes: onlinePaymentMode(settings) ? PAYMENT_HOLD_MS / 60000 : null,
     childFriendly: settings.config.childFriendly,
     capabilities: { availability: sharing.availability, bookings: sharing.availability && sharing.bookings },
     ...(sharing.hotelDetails ? { name: info.hotel_name, location: [info.city, info.country_code].filter(Boolean).join(", ") } : {}),
@@ -130,6 +133,8 @@ async function createPublicBooking(propertyId, input) {
     }
     const { quote, offer, room } = quoted;
     if (offer.offerKey !== offerKey) throw fail(409, "The price or terms changed. Search again to see the latest offer.");
+    const online = onlinePaymentMode(published.settings);
+    if (online && offer.total <= 0) throw fail(409, "Online payment requires a positive booking total.");
 
     // A public form can create a new profile, but cannot change an existing one.
     const guest = await Guest.findOneAndUpdate(
@@ -144,7 +149,8 @@ async function createPublicBooking(propertyId, input) {
       reservation_no: reference,
       booking_reference: reference,
       website_booking_fingerprint: fingerprint,
-      status: "confirmed",
+      status: online ? "tentative" : "confirmed",
+      ...(online ? { website_payment: { mode: "online", status: "pending", expires_at: new Date(Date.now() + PAYMENT_HOLD_MS) } } : {}),
       booking_source: "Website",
       check_in: stay.checkIn,
       check_out: stay.checkOut,
@@ -182,10 +188,15 @@ async function createPublicBooking(propertyId, input) {
         rooms: [{ ...reservation.rooms[0].toObject(), effective_nightly_rate: rate.amount }]
       }).map((line) => ({ ...line, exact_service_date: true, description: line.description + " - " + rate.date }));
     });
-    await ensureInvoiceForConfirmedReservation({ reservation, session, lineItems, billingSnapshot: booker });
+    if (online) {
+      reservation.website_invoice_lines = lineItems;
+      await reservation.save({ session });
+    } else {
+      await ensureInvoiceForConfirmedReservation({ reservation, session, lineItems, billingSnapshot: booker });
+    }
     await writeAuditLog({
       propertyId, entityType: "reservation", entityId: reservation._id,
-      action: "reservation_created", description: `Reservation ${reference} booked through the property website.`,
+      action: "reservation_created", description: `Reservation ${reference} ${online ? "held for two hours awaiting online payment" : "booked"} through the property website.`,
       actor: WEBSITE_ACTOR, session
     });
     return { created: true, booking: bookingReceipt(reservation, published.info.hotel_name, published.settings) };
@@ -217,6 +228,7 @@ async function quoteAvailableRoom(propertyId, context, stay, roomTypeId, ratePla
     ratePlanId: String(quote.rate_plan_id),
     ratePlanName: quote.rate_plan_name,
     mealPlan: quote.meal_plan,
+    paymentMode: onlinePaymentMode(context.settings) ? "online" : "at_property",
     nights: quote.nights,
     currency: quote.currency,
     total: money(quote.total),
@@ -297,6 +309,7 @@ function bookingReceipt(reservation, propertyName, settings) {
     checkIn: reservation.check_in.toISOString().slice(0, 10),
     checkOut: reservation.check_out.toISOString().slice(0, 10),
     status: reservation.status,
+    ...(reservation.website_payment ? { payment: paymentSummary(reservation) } : {}),
     currency: reservation.currency,
     total: reservation.financial_summary.grand_total
   };

@@ -44,10 +44,11 @@ function mockSources(t, records) {
 test("staff roles add audience-scoped money requests while unknown roles fail closed", () => {
   assert.deepEqual(notificationTypesForRole("front_desk"), ["booking", "invoice", "payment", "money_request"]);
 for (const role of ["owner", "administrator"]) {
-  assert.equal(notificationTypesForRole(role).length, 12);
+  assert.equal(notificationTypesForRole(role).length, 13);
+  assert.ok(notificationTypesForRole(role).includes("website_payment_review"));
 }
 assert.deepEqual(notificationTypesForRole("member"), []);
-assert.equal(notificationTypesForRole("demo").length, 10);
+assert.equal(notificationTypesForRole("demo").length, 11);
   assert.deepEqual(notificationTypesForRole("housekeeping"), ["housekeeping_request", "housekeeping_assignment", "money_request"]);
   for (const role of [null, undefined, "manager", "constructor"]) assert.deepEqual(notificationTypesForRole(role), []);
 });

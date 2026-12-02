@@ -11,3 +11,4 @@ docs/
 !docs/
 docs/*
 !docs/create-events.md
+!docs/IBE_ONLINE_PAYMENTS.md

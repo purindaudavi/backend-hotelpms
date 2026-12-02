@@ -13,7 +13,7 @@ const setup = {
   publicRatePlanId: "",
   publicRatePlanIds: [],
   config: {
-    headerColour: "#224466", ibeActive: false, allowPay50: false, payAtProperty: true,
+    headerColour: "#224466", ibeActive: false, allowPay50: false, payAtProperty: true, payOnline: false,
     allowPayLater: false, payLaterDays: 0, childFriendly: false, childAgeMin: 0, childAgeMax: 0
   },
   policies: { cancellationPolicy: "Cancel up to two days before arrival.", childPolicy: "", taxPolicy: "" },
@@ -129,4 +129,11 @@ test("IBE settings are property scoped, validated, and saved with version checks
   const { publicRatePlanIds: _ids, ...legacy } = publish;
   assert.equal((await request(owner, { method: "PUT", body: { version: 4, settings: legacy } })).status, 200);
   assert.deepEqual((await (await request(owner)).json()).settings.publicRatePlanIds, [publicRatePlanId]);
+  const online = { ...publish, config: { ...publish.config, payAtProperty: false, payOnline: true } };
+  assert.equal((await request(admin, { method: "PUT", body: { version: 5, settings: online } })).status, 200);
+  assert.equal((await (await request(owner)).json()).settings.config.payOnline, true);
+  assert.equal((await request(owner, { method: "PUT", body: { version: 6, settings: {
+    ...online, config: { ...online.config, payAtProperty: true }
+  } } })).status, 400);
+  assert.equal((await request(member, { method: "PUT", body: { version: 6, settings: online } })).status, 403);
 });
