@@ -94,7 +94,9 @@ test("Financials 2 unpaid guest invoices exclude drafts, voids and fully credite
 test("Financials 2 follows Finance/Owner/Admin access without widening Front Desk or Housekeeping", () => {
   for (const role of ["owner", "administrator", "finance"]) assert.ok(canOpenPropertyPage(role, [], "financials-2"));
   for (const role of ["front_desk", "housekeeping", "demo", null]) assert.equal(canOpenPropertyPage(role, [], "financials-2"), false);
-  assert.ok(canOpenPropertyPage("member", ["operations.manage"], "financials-2"));
+  for (const path of ["financials-2", "dashboard", "ibe", "settings/property"]) {
+    assert.equal(canOpenPropertyPage("member", ["operations.manage", "ibe.manage"], path), false);
+  }
   assert.ok(canOpenPropertyPage("front_desk", [], "financials/invoices"));
   assert.equal(canOpenPropertyPage("front_desk", [], "financials/expenses"), false);
 });

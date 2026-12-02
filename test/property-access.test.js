@@ -17,7 +17,9 @@ const outsider = { _id: new mongoose.Types.ObjectId(), role: "admin", name: "Oth
 test("hotel ownership, membership, inactive hotels and legacy access", () => {
   const property = { owner_id: owner._id, member_ids: [member._id], status: "active" };
   assert.equal(propertyRole(property, owner), "owner");
-  assert.equal(propertyRole(property, member), "member");
+  assert.equal(propertyRole(property, member), null, "membership alone no longer grants broad access");
+  assert.equal(propertyRole({ ...property, staff_roles: [{ user_id: member._id, role: "front_desk" }] }, member), "front_desk");
+  assert.equal(propertyRole({ ...property, staff_roles: [{ user_id: member._id, role: "member" }] }, member), null);
   assert.equal(propertyRole(property, outsider), null, "admin role does not bypass another hotel's ownership");
   assert.equal(propertyRole({ ...property, status: "inactive" }, owner), null);
   assert.equal(propertyRole({ status: "active" }, outsider), "owner");
@@ -105,7 +107,7 @@ test("HTTP property creation, listing, grants, revocation and cross-hotel denial
   assert.equal((await request(outsider, "/properties/hotel-test")).status, 403);
   assert.equal((await request(outsider, "/rooms?property_id=hotel-test")).status, 403);
   assert.equal((await request(owner, "/properties/hotel-test", { headers: { "x-property-id": "different-hotel" } })).status, 400);
-  assert.equal((await request(owner, "/properties/hotel-test/access", { method: "POST", body: JSON.stringify({ email: member.email }) })).status, 201);
+  assert.equal((await request(owner, "/properties/hotel-test/access", { method: "POST", body: JSON.stringify({ email: member.email, role: "front_desk" }) })).status, 201);
   assert.equal((await request(member, "/properties/hotel-test")).status, 200);
   assert.equal((await request(member, "/properties/hotel-test/access", { method: "POST", body: JSON.stringify({ email: outsider.email }) })).status, 403);
   await request(owner, "/guests/findbymail/guest@example.test?property_id=hotel-test");

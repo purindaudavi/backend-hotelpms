@@ -36,7 +36,7 @@ test("IBE settings are property scoped, validated, and saved with version checks
   const [owner, admin, member, other] = users;
   const hotels = new Map([
     ["hotel-one", { property_id: "hotel-one", status: "active", owner_id: owner._id,
-      member_ids: [admin._id, member._id], staff_roles: [{ user_id: admin._id, role: "administrator" }] }],
+      member_ids: [admin._id, member._id], administrator_ids: [admin._id], staff_roles: [] }],
     ["hotel-two", { property_id: "hotel-two", status: "active", owner_id: other._id, member_ids: [] }]
   ]);
   t.mock.method(User, "findById", (id) => ({ select: async () => users.find((user) => String(user._id) === id) }));

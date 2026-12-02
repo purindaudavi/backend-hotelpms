@@ -43,8 +43,11 @@ function mockSources(t, records) {
 
 test("staff roles add audience-scoped money requests while unknown roles fail closed", () => {
   assert.deepEqual(notificationTypesForRole("front_desk"), ["booking", "invoice", "payment", "money_request"]);
-  for (const role of ["owner", "administrator"]) assert.equal(notificationTypesForRole(role).length, 12);
-  for (const role of ["member", "demo"]) assert.equal(notificationTypesForRole(role).length, 10);
+for (const role of ["owner", "administrator"]) {
+  assert.equal(notificationTypesForRole(role).length, 12);
+}
+assert.deepEqual(notificationTypesForRole("member"), []);
+assert.equal(notificationTypesForRole("demo").length, 10);
   assert.deepEqual(notificationTypesForRole("housekeeping"), ["housekeeping_request", "housekeeping_assignment", "money_request"]);
   for (const role of [null, undefined, "manager", "constructor"]) assert.deepEqual(notificationTypesForRole(role), []);
 });
@@ -127,7 +130,9 @@ test("authenticated notification API filters Front Desk, protects read state and
   assert.equal(state.read_through_at, undefined);
   assert.equal((await (await request(staff)).json()).unread_count, 0);
   assert.equal((await (await request(owner)).json()).unread_count, 9);
-  property.staff_roles = property.staff_roles.filter((entry) => String(entry.user_id) !== staff._id); // promoted to unrestricted member
+  property.staff_roles = property.staff_roles.filter((entry) => String(entry.user_id) !== staff._id); // removing a department role must not restore broad access
+  assert.equal((await request(staff)).status, 403);
+  property.administrator_ids.addToSet(staff._id); // explicit administrator promotion
   const promoted = await (await request(staff)).json();
   assert.equal(promoted.notifications.length, 9);
   assert.equal(promoted.unread_count, 6);

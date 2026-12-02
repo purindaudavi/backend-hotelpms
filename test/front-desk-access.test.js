@@ -221,8 +221,8 @@ test("HTTP property role assignment, restricted reads/writes, role changes and r
   assert.equal(swapped.status, 200, await swapped.clone().text());
   assert.deepEqual((await swapped.json()).reservations.map(item => item.rooms[0].room_number), ["T102", "T103"]);
 
-  assert.equal((await request(admin, `${access}/${staff._id}`, "PATCH", { role: "member" })).status, 200);
-  assert.equal(property.staff_roles.length, 0);
+  assert.equal((await request(admin, `${access}/${staff._id}`, "PATCH", { role: "finance" })).status, 200);
+  assert.equal(property.staff_roles[0].role, "finance");
   assert.equal((await request(admin, `${access}/${staff._id}`, "PATCH", { role: "front_desk" })).status, 200);
   assert.equal((await request(owner, `${access}/${staff._id}`, "PATCH", { role: "administrator" })).status, 200);
   assert.equal(property.staff_roles.length, 0);

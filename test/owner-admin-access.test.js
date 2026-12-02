@@ -57,7 +57,7 @@ test("Owner/Admin HTTP access, role changes, revocation and owner-only settings"
   function put(property) { records.set(property.property_id, property.toObject()); }
   put(new Property({ property_id: "hotel-one", owner_id: owner._id, member_ids: [admin._id, staff._id], administrator_ids: [admin._id],
     info: { hotel_name: "First Hotel", address: "Test Street", country_code: "LK", email: "first@example.test", plan: "Starter", on_trial: false } }));
-  put(new Property({ property_id: "hotel-two", owner_id: outsider._id, member_ids: [admin._id],
+  put(new Property({ property_id: "hotel-two", owner_id: outsider._id, member_ids: [admin._id], staff_roles: [{ user_id: admin._id, role: "finance" }],
     info: { hotel_name: "Second Hotel", address: "Test Street", country_code: "LK", email: "second@example.test" } }));
   put(new Property({ property_id: "hotel-legacy",
     info: { hotel_name: "Legacy Hotel", address: "Test Street", country_code: "LK", email: "legacy@example.test" } }));
@@ -90,7 +90,7 @@ test("Owner/Admin HTTP access, role changes, revocation and owner-only settings"
   assert.ok(!ownAccess.permissions.includes("subscription.manage"));
   const properties = (await (await request(admin, "/properties")).json()).properties;
   assert.equal(properties.find((item) => item.property_id === "hotel-one").role, "administrator");
-  assert.equal(properties.find((item) => item.property_id === "hotel-two").role, "member");
+  assert.equal(properties.find((item) => item.property_id === "hotel-two").role, "finance");
   assert.equal((await request(admin, "/properties/hotel-one")).status, 200);
   assert.equal((await request(admin, access)).status, 200);
   assert.equal((await request(admin, "/channel-requests?property_id=hotel-one")).status, 200);
@@ -111,17 +111,38 @@ test("Owner/Admin HTTP access, role changes, revocation and owner-only settings"
     "legacy effective owners cannot accidentally replace their own owner access");
   assert.equal((await request(owner, `${access}/not-an-id`, "PATCH", { role: "administrator" })).status, 400);
 
-  assert.equal((await request(admin, access, "POST", { email: newcomer.email })).status, 201);
+  assert.equal((await request(admin, access, "POST", { email: newcomer.email, role: "front_desk" })).status, 201);
   assert.equal((await request(newcomer, "/properties/hotel-one/my-access")).status, 200);
   assert.equal((await request(owner, `${access}/${newcomer._id}`, "PATCH", { role: "administrator" })).status, 200);
   assert.equal((await (await request(newcomer, "/properties/hotel-one/my-access")).json()).role, "administrator");
   assert.equal((await request(admin, `${access}/${newcomer._id}`, "DELETE")).status, 403);
-  assert.equal((await request(admin, access, "POST", { email: newcomer.email })).status, 403, "grant cannot silently demote another admin");
-  assert.equal((await request(owner, `${access}/${newcomer._id}`, "PATCH", { role: "member" })).status, 200);
+  assert.equal((await request(admin, access, "POST", { email: newcomer.email, role: "front_desk" })).status, 403, "grant cannot silently demote another admin");
+  assert.equal((await request(owner, `${access}/${newcomer._id}`, "PATCH", { role: "front_desk" })).status, 200);
   assert.equal((await request(newcomer, access)).status, 403, "role change takes effect with the same login token");
   assert.equal((await request(admin, `${access}/${newcomer._id}`, "DELETE")).status, 200);
   assert.equal((await request(newcomer, "/properties/hotel-one")).status, 403);
   assert.equal((await request(owner, `${access}/${newcomer._id}`, "PATCH", { role: "administrator" })).status, 404, "cannot promote a revoked account");
+
+  // Removed roles cannot be granted through either API, including missing-role defaults.
+  for (const body of [{ role: "member" }, {}]) {
+    assert.equal((await request(owner, access, "POST", { email: newcomer.email, ...body })).status, 400);
+    assert.equal((await request(owner, `${access}/${staff._id}`, "PATCH", body)).status, 400);
+  }
+  assert.deepEqual(permissionsForRole("member"), []);
+  assert.equal((await request(staff, "/properties/hotel-one/my-access")).status, 403);
+  assert.equal((await request(staff, "/invoices?property_id=hotel-one")).status, 403);
+  assert.equal((await request(staff, "/bookings/reservations?property_id=hotel-one")).status, 403);
+  assert.deepEqual((await (await request(staff, "/properties")).json()).properties, []);
+  const legacyMember = (await (await request(owner, access)).json()).members.find(item => item.id === String(staff._id));
+  assert.equal(legacyMember.role, "unassigned", "Owner/Admin can see and repair old memberships");
+  assert.equal((await request(admin, `${access}/${staff._id}`, "PATCH", { role: "front_desk" })).status, 200);
+  assert.equal((await request(staff, "/properties/hotel-one/my-access")).status, 200);
+  assert.equal((await request(admin, `${access}/${staff._id}`, "DELETE")).status, 200);
+  assert.equal((await request(staff, "/properties/hotel-one/my-access")).status, 403);
+  // Unassigned legacy memberships can also be removed directly.
+  const legacyProperty = new Property(records.get("hotel-one"));
+  legacyProperty.member_ids.addToSet(staff._id); put(legacyProperty);
+  assert.equal((await request(admin, `${access}/${staff._id}`, "DELETE")).status, 200);
 
   const settings = "/properties/hotel-one/info";
   assert.equal((await request(admin, settings, "PATCH", { info: { plan: "Portfolio" } })).status, 403);

@@ -1,5 +1,4 @@
-// Property roles are independent of global account/reviewer roles. General
-// members keep their existing operational access until department roles ship.
+// Property roles are independent of global account/reviewer roles.
 const OPERATIONAL_PERMISSIONS = ["operations.manage", "settings.manage"];
 const ADMIN_PERMISSIONS = [...OPERATIONAL_PERMISSIONS, "channels.manage", "staff.manage", "housekeeping.staff.manage", "housekeeping.assign", "housekeeping.request", "ibe.manage", "rooms.assignment.manage", "rooms.delete"];
 const FRONT_DESK_PERMISSIONS = ["dashboard.operations.read", "reservations.manage", "guests.manage", "rooms.read", "rates.read", "housekeeping.read", "housekeeping.assign", "housekeeping.request", "agents.read", "invoices.read", "payments.record", "notifications.operations.read"];
@@ -8,7 +7,6 @@ const FINANCE_PERMISSIONS = ["dashboard.finance.read", "financials.manage", "res
 const ROLE_PERMISSIONS = Object.freeze({
   owner: Object.freeze([...ADMIN_PERMISSIONS, "administrators.manage", "subscription.manage"]),
   administrator: Object.freeze(ADMIN_PERMISSIONS),
-  member: Object.freeze(OPERATIONAL_PERMISSIONS),
   front_desk: Object.freeze(FRONT_DESK_PERMISSIONS),
   housekeeping: Object.freeze(["housekeeping.self.read", "housekeeping.self.manage"]),
   finance: Object.freeze(FINANCE_PERMISSIONS),
@@ -44,7 +42,7 @@ function requirePropertyPermission(permission) {
 }
 
 // Only explicitly listed API operations are available to restricted staff.
-// Existing owner/admin/general-member workflows keep their operational access.
+// Owner/Admin workflows keep their operational access.
 function authorizePropertyRequest(req, res, next) {
   if (req.path === "/activity-logs" || req.path.startsWith("/activity-logs/")) {
     if (req.method === "GET" && ["owner", "administrator"].includes(req.propertyRole)) return next();

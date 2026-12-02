@@ -85,7 +85,7 @@ const PROPERTY_THEME_FIELDS = [
 
 router.get("/", asyncHandler(async (req, res) => {
   const records = await Property.find(accessiblePropertiesQuery(req.workspaceUser)).sort({ "info.hotel_name": 1 });
-  res.json({ properties: records.map((property) => ({
+  res.json({ properties: records.filter((property) => propertyRole(property, req.workspaceUser)).map((property) => ({
     property_id: property.property_id,
     hotel_name: property.info.hotel_name,
     city: property.info.city,
@@ -104,7 +104,7 @@ router.get("/:propertyId/access", requirePropertyPermission("staff.manage"), asy
   const property = req.authorizedProperty;
   const users = await User.find({ _id: { $in: [property.owner_id, ...property.member_ids].filter(Boolean) } }).select("name email").lean();
   res.json({ members: users.map((user) => ({ id: String(user._id), name: user.name, email: user.email,
-    role: propertyRole(property, user),
+    role: propertyRole(property, user) || "unassigned",
     run_night_audit: property.staff_roles?.find(assignment => String(assignment.user_id) === String(user._id))?.run_night_audit === true,
     attendant_id: String(property.staff_roles?.find((assignment) => String(assignment.user_id) === String(user._id))?.attendant_id || "") })) });
 }));
@@ -137,7 +137,7 @@ router.patch("/:propertyId/access/:userId/night-audit", requirePropertyPermissio
 
 router.patch("/:propertyId/access/:userId", requirePropertyPermission("staff.manage"), asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.userId)) throw httpError(400, "Invalid account ID.");
-  const role = requestedStaffRole(req, true);
+  const role = requestedStaffRole(req);
   await changePropertyAccess(req, req.params.userId, role, "role");
   res.json({ message: "Property role updated." });
 }));
@@ -148,9 +148,9 @@ router.delete("/:propertyId/access/:userId", requirePropertyPermission("staff.ma
   res.json({ message: "Property access removed." });
 }));
 
-function requestedStaffRole(req, required = false) {
-  const role = req.body?.role ?? (required ? null : "member");
-  if (!["member", "administrator", "front_desk", "housekeeping", "finance"].includes(role)) throw httpError(400, "Choose General member, Administrator, Front Desk, Housekeeping or Finance.");
+function requestedStaffRole(req) {
+  const role = req.body?.role;
+  if (!["administrator", "front_desk", "housekeeping", "finance"].includes(role)) throw httpError(400, "Choose Administrator, Front Desk, Housekeeping or Finance.");
   if (role === "administrator" && !hasPropertyPermission(req.propertyRole, "administrators.manage")) {
     throw httpError(403, "Only the property owner can appoint administrators.");
   }
@@ -168,7 +168,9 @@ async function changePropertyAccess(req, userId, role, action) {
         (actingRole === "owner" && String(req.workspaceUser._id) === String(userId))) {
       throw httpError(400, "The property owner's access and role cannot be changed here.");
     }
-    const oldRole = propertyRole(property, { _id: userId });
+    // Keep old memberships manageable without granting them operational access.
+    const oldRole = propertyRole(property, { _id: userId }) ||
+      (property.member_ids.some((id) => String(id) === String(userId)) ? "unassigned" : null);
     if ((role === "administrator" || oldRole === "administrator") && actingRole !== "owner") {
       throw httpError(403, "Only the property owner can change administrator access.");
     }

@@ -1,20 +1,20 @@
 # Owner and administrator access
 
-Implemented 2026-10-23 (Asia/Colombo). This is the first stage of staff roles.
+Implemented 2026-10-23 (Asia/Colombo). Updated 2026-12-02: General member removed.
 
 ## What is available
 
-| Capability | Owner | Administrator | Existing general member |
-| --- | --- | --- | --- |
-| Existing PMS operational modules and property settings | Yes | Yes | Existing access retained |
-| Channel setup requests and development test-channel sync | Yes | Yes | No |
-| View property staff access | Yes | Yes | No |
-| Add/remove general members | Yes | Yes | No |
-| Appoint, demote or remove administrators | Yes | No | No |
-| Change plan/trial metadata | Yes | No | No |
+| Capability | Owner | Administrator |
+| --- | --- | --- |
+| PMS operational modules and property settings | Yes | Yes |
+| Channel setup requests and development test-channel sync | Yes | Yes |
+| View property staff access | Yes | Yes |
+| Assign/remove Front Desk, Housekeeping and Finance | Yes | Yes |
+| Appoint, demote or remove administrators | Yes | No |
+| Change plan/trial metadata | Yes | No |
 
 Roles belong to a property. The same account can administer one property and
-be a general member of another. A property administrator does not become a
+have a department role at another. A property administrator does not become a
 platform administrator or integration reviewer. Public registration uses only
 name, email, password and mobile; it never assigns property permissions. Role
 and employee-number fields have been removed from signup. New accounts have
@@ -24,8 +24,12 @@ requires a separately approved account quota; hotel Owner/Admin roles alone do
 not grant this. See [property creation approval](property-creation-approval.md).
 
 Ownership cannot be reassigned through staff access or property settings.
-Existing owners stay owners. Membership grants are backward compatible; no
-database migration is required. Administrator IDs supplement `member_ids` and
+Existing owners stay owners. Bare `member_ids` entries no longer grant access.
+Owner/Admin sees these as **Role required** in Users & Access and can assign a
+department role or remove them. They are excluded from that user's property list
+and private property requests return 403. No accounts are deleted or silently
+promoted. Historical activity records keep their original actor role.
+Administrator IDs supplement `member_ids` and
 cannot grant access without membership. Access changes and their audit records
 are saved in a MongoDB transaction; role changes apply to the next API request
 without waiting for a new JWT. Reload other open browser tabs to refresh labels.
@@ -42,7 +46,8 @@ or its access to other properties.
 3. Choose **Access** on that property's card, or open the hotel and choose
    **Settings → Users**. Both screens use the same persisted access records.
 4. Enter an existing registered account's email and choose **Administrator**
-   or **General member**, then choose **Grant access**.
+   or a department role (**Front Desk**, **Housekeeping**, **Finance**), then choose
+   **Grant access**. Housekeeping requires an active linked attendant.
 5. For existing members, change the role using the selector beside their name.
    Use **Remove access** to revoke membership. The owner has no role selector
    or removal button.
@@ -57,13 +62,13 @@ staff sessions do not overwrite each other. Use a test property and accounts.
 2. Open the property, reservations, housekeeping, finance and settings. Existing
    operations remain available, with the existing safety checks.
 3. As administrator, open **Your properties → Access**. Add a third registered
-   account as a general member and remove it. The administrator has no control
+   account as Front Desk and remove it. The administrator has no control
    to promote staff, demote/remove another administrator or remove the owner.
 4. In administrator **Settings → Property → Property Info**, **Plan** and
    **On Trial** are disabled. Other property information can still be saved.
    The backend also rejects attempts to change plan/trial fields directly.
 5. As owner, promote an existing member to Administrator, then demote them to
-   General member. Reload that user's page. Their Access button disappears,
+   Front Desk. Reload that user's page. Their Access button disappears,
    and direct access-management API requests fail with 403.
 6. As owner, revoke the administrator. Their next property API request is denied.
    After reloading, the property is absent from their property list.
@@ -92,19 +97,19 @@ the active development server.
 - `GET /api/properties`: includes each property's `role` and `permissions`.
 - `GET /api/properties/:propertyId/my-access`: own role and permissions.
 - `GET /api/properties/:propertyId/access`: staff list (Owner/Admin).
-- `POST /api/properties/:propertyId/access`: `{email, role}`; default role is
-  `member`. Only the owner can grant `administrator`.
+- `POST /api/properties/:propertyId/access`: `{email, role}`; role is required.
+  Allowed roles: `administrator`, `front_desk`, `housekeeping`, `finance`.
+  Missing roles and the removed `member` role return 400. Only the owner can
+  grant `administrator`.
 - `PATCH /api/properties/:propertyId/access/:userId`: `{role}`; Owner/Admin can
-  change general-member/Front Desk roles; only owners change administrators.
+  change department roles or repair an unassigned membership; only owners change administrators.
 - `DELETE /api/properties/:propertyId/access/:userId`: revoke access; only the
   owner can remove an administrator. The owner cannot be removed.
 
-The general member role remains a compatibility role with broad operational
-access. [Front Desk](front-desk-role.md) is now available with enforced operational
-restrictions. [Housekeeping](housekeeping-role.md) now has its own restricted
-workspace and an explicit attendant-to-login link. Manager, Finance and Reports
-restrictions remain subsequent work. Do not treat general members
-as department-restricted staff.
+General member is no longer assignable and has no permissions. Existing
+[Front Desk](front-desk-role.md), [Housekeeping](housekeeping-role.md) and
+[Finance](finance-role.md) roles retain their department restrictions. The global
+signup account role `user` remains separate from property permissions.
 
 Plan/trial fields are existing property metadata. This change does not activate
 subscription billing, payment processing or subscription property limits. Real

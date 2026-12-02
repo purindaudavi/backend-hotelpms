@@ -13,7 +13,8 @@ function propertyRole(property, user) {
   if (String(property.owner_id || "") === userId) return "owner";
   if ((property.member_ids || []).some((id) => String(id) === userId)) {
     if ((property.administrator_ids || []).some((id) => String(id) === userId)) return "administrator";
-    return (property.staff_roles || []).find((item) => String(item.user_id) === userId)?.role || "member";
+    const role = (property.staff_roles || []).find((item) => String(item.user_id) === userId)?.role;
+    return ["front_desk", "housekeeping", "finance"].includes(role) ? role : null;
   }
   // Preserve existing administrators' access without assigning older hotels to
   // whoever happens to sign in first. New accounts cannot self-register as admin.
