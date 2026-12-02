@@ -193,18 +193,26 @@ test("provides valid default property appearance colors", async () => {
   assert.equal(property.theme.accent_color, "#3b82f6");
   assert.equal(property.theme.reservation_status_colors.confirmed, "#10b981");
   assert.equal(property.theme.reservation_status_colors.checked_in, "#06b6d4");
+  assert.deepEqual(property.theme.room_status_colors.toObject(), {
+    available: "#22c55e", dirty: "#ef4444", occupied: "#facc15",
+    in_progress: "#3b82f6", maintenance: "#f97316", out_of_order: "#64748b"
+  });
 });
 
 test("rejects property appearance colors outside #RRGGBB format", async () => {
   const property = validProperty();
   property.theme = {
     accent_color: "blue",
-    reservation_status_colors: { confirmed: "#123" }
+    reservation_status_colors: { confirmed: "#123" },
+    room_status_colors: { dirty: "red", occupied: "#123", available: "var(--custom)" }
   };
 
   await assert.rejects(property.validate(), (error) => {
     assert.ok(error.errors["theme.accent_color"]);
     assert.ok(error.errors["theme.reservation_status_colors.confirmed"]);
+    for (const field of ["dirty", "occupied", "available"]) {
+      assert.ok(error.errors[`theme.room_status_colors.${field}`]);
+    }
     return true;
   });
 });

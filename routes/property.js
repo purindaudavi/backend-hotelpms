@@ -80,7 +80,13 @@ const PROPERTY_THEME_FIELDS = [
   "reservation_status_colors.no_show_surcharge",
   "reservation_status_colors.blocked",
   "reservation_status_colors.out_of_order",
-  "reservation_status_colors.invalid_card"
+  "reservation_status_colors.invalid_card",
+  "room_status_colors.available",
+  "room_status_colors.dirty",
+  "room_status_colors.occupied",
+  "room_status_colors.in_progress",
+  "room_status_colors.maintenance",
+  "room_status_colors.out_of_order"
 ];
 
 router.get("/", asyncHandler(async (req, res) => {
@@ -753,14 +759,16 @@ function applyThemePayload(theme, payload) {
     theme.accent_color = payload.accent_color;
   }
 
-  const colors = payload.reservation_status_colors;
-  if (!colors || typeof colors !== "object" || Array.isArray(colors)) return;
+  for (const group of ["reservation_status_colors", "room_status_colors"]) {
+    const colors = payload[group];
+    if (!colors || typeof colors !== "object" || Array.isArray(colors)) continue;
 
-  for (const field of PROPERTY_THEME_FIELDS
-    .filter((value) => value.startsWith("reservation_status_colors."))
-    .map((value) => value.split(".")[1])) {
-    if (Object.prototype.hasOwnProperty.call(colors, field)) {
-      theme.reservation_status_colors[field] = colors[field];
+    for (const field of PROPERTY_THEME_FIELDS
+      .filter((value) => value.startsWith(`${group}.`))
+      .map((value) => value.split(".")[1])) {
+      if (Object.prototype.hasOwnProperty.call(colors, field)) {
+        theme[group][field] = colors[field];
+      }
     }
   }
 }
@@ -847,7 +855,10 @@ function serializePropertyTheme(theme) {
     accent_color: theme.accent_color,
     reservation_status_colors: theme.reservation_status_colors.toObject
       ? theme.reservation_status_colors.toObject()
-      : theme.reservation_status_colors
+      : theme.reservation_status_colors,
+    room_status_colors: theme.room_status_colors.toObject
+      ? theme.room_status_colors.toObject()
+      : theme.room_status_colors
   };
 }
 

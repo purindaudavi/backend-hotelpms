@@ -230,11 +230,27 @@ const ReservationStatusColorsSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const RoomStatusColorsSchema = new mongoose.Schema(
+  {
+    available: { ...themeColor("#22c55e"), required: true },
+    dirty: { ...themeColor("#ef4444"), required: true },
+    occupied: { ...themeColor("#facc15"), required: true },
+    in_progress: { ...themeColor("#3b82f6"), required: true },
+    maintenance: { ...themeColor("#f97316"), required: true },
+    out_of_order: { ...themeColor("#64748b"), required: true }
+  },
+  { _id: false }
+);
+
 const PropertyThemeSchema = new mongoose.Schema(
   {
     accent_color: themeColor("#3b82f6"),
     reservation_status_colors: {
       type: ReservationStatusColorsSchema,
+      default: () => ({})
+    },
+    room_status_colors: {
+      type: RoomStatusColorsSchema,
       default: () => ({})
     }
   },
