@@ -8,7 +8,8 @@ const BookingAuditLog = require("../db_models/booking-log.model");
 const { reassignConfirmedRoom, swapConfirmedRooms } = require("../services/room-move.service");
 const {
   validateReservationInventory,
-  validateBusinessBlockInventory
+  validateBusinessBlockInventory,
+  occupyAssignedRooms
 } = require("../services/booking-availability.service");
 
 const typeId = new mongoose.Types.ObjectId();
@@ -96,6 +97,49 @@ function setup(t, { capacity = 2, reservations = [], blocks = [], physicalRooms,
 test("accepts a two-night stay when different bookings use one room on each night", async (t) => {
   const { validate } = setup(t, { reservations: [booking("2026-10-20", "2026-10-21"), booking("2026-10-21", "2026-10-22")] });
   await validate();
+});
+
+for (const housekeeping of ["dirty", "in_progress"]) {
+  test(`${housekeeping} rooms can be reserved on Dec 2 but cannot be checked in until clean`, async (t) => {
+    const { type, validate } = setup(t, { physicalRooms: [{ room_number: "T102", housekeeping_status: housekeeping }] });
+    const physicalRoom = type.physical_rooms[0];
+    const requested = room({ physical_room_id: physicalRoom._id });
+    await validate({ checkIn: date("2026-12-02"), checkOut: date("2026-12-03"), rooms: [requested] });
+    assert.equal(requested.room_number, "T102");
+    assert.equal(physicalRoom.housekeeping_status, housekeeping);
+    assert.equal(physicalRoom.operational_status, "available");
+    const session = { readiness: true };
+    t.mock.method(RoomType, "findOne", filter => ({ session(value) {
+      assert.equal(value, session);
+      assert.equal(filter.property_id, propertyId);
+      assert.equal(String(filter._id), String(typeId));
+      return Promise.resolve(type);
+    } }));
+    const saves = t.mock.method(RoomType.prototype, "save", async function (options) {
+      assert.equal(options.session, session); return this;
+    });
+    const reservation = { property_id: propertyId, status: "confirmed", rooms: [requested] };
+    await assert.rejects(occupyAssignedRooms(reservation, { session }), error => {
+      assert.equal(error.statusCode, 409);
+      assert.match(error.message, /T102 must be clean before check-in/);
+      return true;
+    });
+    assert.equal(saves.mock.callCount(), 0);
+    assert.equal(physicalRoom.operational_status, "available");
+    assert.equal(reservation.status, "confirmed");
+    physicalRoom.housekeeping_status = "clean";
+    await occupyAssignedRooms(reservation, { session });
+    assert.equal(physicalRoom.operational_status, "occupied");
+    assert.equal(saves.mock.callCount(), 1);
+  });
+}
+
+test("inspected rooms also satisfy the server check-in readiness rule", async (t) => {
+  const { type } = setup(t, { physicalRooms: [{ room_number: "T103", housekeeping_status: "inspected" }] });
+  t.mock.method(RoomType, "findOne", () => ({ session: async () => type }));
+  t.mock.method(RoomType.prototype, "save", async function () { return this; });
+  await occupyAssignedRooms({ property_id: propertyId, rooms: [room({ physical_room_id: type.physical_rooms[0]._id })] });
+  assert.equal(type.physical_rooms[0].operational_status, "occupied");
 });
 
 test("reassigns a confirmed reservation's selected room without changing its stay or financials", async (t) => {
