@@ -81,6 +81,11 @@ const BLOCK_EDIT_FIELDS = [
 // Reservations
 const { billingReservation } = require("../services/finance-role.service");
 
+router.get("/front-desk-overview", asyncHandler(async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ overview: await require("../services/front-desk-overview.service").getFrontDeskOverview(req.authorizedProperty) });
+}));
+
 router.get("/reservations", asyncHandler(async (req, res) => {
   const propertyId = requirePropertyId(req);
   const query = {

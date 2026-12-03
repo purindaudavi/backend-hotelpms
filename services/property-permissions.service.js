@@ -120,6 +120,7 @@ function authorizePropertyRequest(req, res, next) {
     ["PATCH", /^\/guests\/[^/]+$/],
     ["GET", /^\/bookings\/reservations(?:\/[^/]+(?:\/(?:payments|logs|checkout-review|attachments)(?:\/[^/]+\/file)?)?)?$/],
     ["GET", /^\/bookings\/business-blocks(?:\/[^/]+)?$/],
+    ["GET", /^\/bookings\/front-desk-overview$/],
     ["POST", /^\/bookings\/reservations$/],
     ["PATCH", /^\/bookings\/reservations\/[^/]+(?:\/email-delivery|\/occupants\/[^/]+)?$/],
     ["POST", /^\/bookings\/reservations\/[^/]+\/(?:confirm|check-in|check-out|cancel|no-show|room-moves|room-reassignment|room-swap|occupants|attachments|payments)$/],
