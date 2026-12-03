@@ -11,6 +11,15 @@ const key = value => value ? new Date(value).toISOString().slice(0, 10) : "";
 const countRooms = records => records.reduce((sum, record) => sum + (record.rooms || []).length, 0);
 const countGuests = records => records.reduce((sum, record) => sum + (record.rooms || []).reduce((n, room) => n + Number(room.adults || 0) + Number(room.children || 0), 0), 0);
 
+function currentRoomStatus(room) {
+  if (room.operational_status === "out_of_order") return "out_of_order";
+  if (room.operational_status === "maintenance") return "maintenance";
+  if (room.operational_status === "occupied") return "occupied";
+  if (room.housekeeping_status === "in_progress") return "in_progress";
+  if (room.housekeeping_status === "dirty") return "dirty";
+  return "available";
+}
+
 function overviewDate(property, now = new Date()) {
   // Daily Front Desk operations follow the property's local calendar today.
   // business_date belongs to Night Audit and may intentionally be an older day.
@@ -54,6 +63,8 @@ function buildFrontDeskOverview({ property, date, reservations = [], roomTypes =
   const available = rooms.filter(room => room.operational_status === "available");
   return {
     property_id: property.property_id, as_of: date, timezone: timezoneFor(property), generated_at: now.toISOString(),
+    rooms_now: rooms.map((room, index) => ({ id: String(room._id || room.room_number || index), code: room.room_number || "", status: currentRoomStatus(room) }))
+      .sort((left, right) => left.code.localeCompare(right.code, undefined, { numeric: true })),
     arrivals: { total: countRooms(arrivals), completed: countRooms(arrivals.filter(record => ["checked_in", "checked_out"].includes(record.status) || record.checked_in_at)), guests: countGuests(arrivals) },
     checkouts: { total: countRooms(departures), completed: countRooms(departures.filter(record => record.status === "checked_out")), deadline: property.info?.check_out_time_to || property.info?.check_out_time || null, unpaid_bills: unpaidBills },
     in_house: { rooms: rooms.filter(room => room.operational_status === "occupied").length,

@@ -57,6 +57,29 @@ test("empty property returns real zero counts and does not invent a checkout dea
   const result = buildFrontDeskOverview({ property: { property_id: "empty" }, date: "2026-12-03" });
   assert.equal(result.arrivals.total, 0); assert.equal(result.rooms_ready.ready, 0);
   assert.equal(result.in_house.rooms, 0); assert.equal(result.checkouts.deadline, null);
+  assert.deepEqual(result.rooms_now, []);
+});
+
+test("Rooms now exposes active room codes in numeric order with one authoritative status per room", () => {
+  const room = (code, operational_status, housekeeping_status, extra = {}) => ({ _id: `id-${code}`, room_number: code, operational_status, housekeeping_status, ...extra });
+  const rooms = [room("T10", "available", "clean"), room("T2", "available", "inspected"), room("T11", "available", "dirty"),
+    room("T12", "available", "in_progress"), room("T13", "occupied", "dirty"), room("T14", "out_of_order", "dirty"),
+    room("T15", "maintenance", "in_progress"), room("T16", "available", "clean", { active: false })];
+  const before = JSON.stringify(rooms);
+  const result = buildFrontDeskOverview({ property, date: "2026-12-03", roomTypes: [
+    { physical_rooms: rooms }, { active: false, physical_rooms: [room("T17", "available", "dirty")] }
+  ] });
+  assert.deepEqual(result.rooms_now, [
+    { id: "id-T2", code: "T2", status: "available" }, { id: "id-T10", code: "T10", status: "available" },
+    { id: "id-T11", code: "T11", status: "dirty" }, { id: "id-T12", code: "T12", status: "in_progress" },
+    { id: "id-T13", code: "T13", status: "occupied" }, { id: "id-T14", code: "T14", status: "out_of_order" },
+    { id: "id-T15", code: "T15", status: "maintenance" }
+  ]);
+  assert.equal(result.rooms_now.length, result.rooms_ready.total);
+  assert.equal(result.rooms_now.filter(room => room.status === "available").length, result.rooms_ready.ready);
+  assert.equal(result.rooms_now.filter(room => room.status === "dirty").length, result.rooms_ready.dirty);
+  assert.equal(result.rooms_now.filter(room => room.status === "occupied").length, result.in_house.rooms);
+  assert.equal(JSON.stringify(rooms), before);
 });
 
 test("December 3 screenshot regression: stale audit does not hide today's checked-in arrival or departure bills", async t => {
