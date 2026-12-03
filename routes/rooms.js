@@ -534,7 +534,7 @@ function serializeImage(roomType, image, req) {
 
 function getImagesBucket() {
   if (mongoose.connection.readyState !== 1 || !mongoose.connection.db) {
-    throw new Error("MongoDB is not connected.");
+    throw new Error("Cloud connection is unavailable.");
   }
   return new mongoose.mongo.GridFSBucket(mongoose.connection.db, {
     bucketName: "room_type_images"

@@ -64,7 +64,7 @@ router.get("/history", asyncHandler(async (req, res) => {
 
 router.get("/history/:reportRunId", asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.reportRunId)) {
-    throw badRequest("reportRunId must be a valid MongoDB ObjectId.");
+    throw badRequest("reportRunId must be a valid record ID.");
   }
   const run = await ReportRun.findOne({
     _id: req.params.reportRunId,

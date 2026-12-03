@@ -18,10 +18,10 @@ async function quoteRatePlan({
   session = null
 }) {
   if (!mongoose.isValidObjectId(ratePlanId)) {
-    throw httpError(400, "rate_plan_id must be a valid MongoDB ObjectId.");
+    throw httpError(400, "rate_plan_id must be a valid record ID.");
   }
   if (!mongoose.isValidObjectId(roomTypeId)) {
-    throw httpError(400, "room_type_id must be a valid MongoDB ObjectId.");
+    throw httpError(400, "room_type_id must be a valid record ID.");
   }
 
   const arrival = parseDateOnly(checkIn, "check_in");

@@ -331,7 +331,7 @@ function applyAgentPayload(travelAgent, payload) {
 
 async function requireTravelAgent(id, propertyId, session = null) {
   if (!mongoose.isValidObjectId(id)) {
-    throw httpError(400, "travelAgentId must be a valid MongoDB ObjectId.");
+    throw httpError(400, "travelAgentId must be a valid record ID.");
   }
   const query = TravelAgent.findOne({ _id: id, property_id: propertyId });
   if (session) query.session(session);

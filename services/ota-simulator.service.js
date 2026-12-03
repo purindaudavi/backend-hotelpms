@@ -299,7 +299,7 @@ function optionalText(value, maximum) {
 function requiredObjectId(value, field) {
   const id = String(value || "").trim();
   if (!mongoose.isValidObjectId(id)) {
-    throw httpError(400, `${field} must be a valid MongoDB ObjectId.`);
+    throw httpError(400, `${field} must be a valid record ID.`);
   }
   return id;
 }

@@ -132,7 +132,7 @@ router.get("/:ratePlanId/daily-rates", asyncHandler(async (req, res) => {
 
   if (req.query.room_type_id) {
     if (!mongoose.isValidObjectId(req.query.room_type_id)) {
-      throw httpError(400, "room_type_id must be a valid MongoDB ObjectId.");
+      throw httpError(400, "room_type_id must be a valid record ID.");
     }
     query.room_type_id = req.query.room_type_id;
   }
@@ -226,7 +226,7 @@ router.delete("/:ratePlanId/daily-rates/:dailyRateId", asyncHandler(async (req, 
     throw httpError(409, "Unlock this rate plan before deleting daily rates.");
   }
   if (!mongoose.isValidObjectId(req.params.dailyRateId)) {
-    throw httpError(400, "dailyRateId must be a valid MongoDB ObjectId.");
+    throw httpError(400, "dailyRateId must be a valid record ID.");
   }
 
   const deleted = await DailyRate.findOneAndDelete({
@@ -339,7 +339,7 @@ function requirePropertyId(req) {
 
 async function requireRatePlan(ratePlanId, propertyId) {
   if (!mongoose.isValidObjectId(ratePlanId)) {
-    throw httpError(400, "ratePlanId must be a valid MongoDB ObjectId.");
+    throw httpError(400, "ratePlanId must be a valid record ID.");
   }
   const plan = await RatePlan.findOne({ _id: ratePlanId, property_id: propertyId });
   if (!plan) throw httpError(404, "Rate plan not found.");
@@ -386,7 +386,7 @@ async function validateRoomTypeRates(
   }
   const ids = roomTypeRates.map((rate) => rate.room_type_id);
   if (ids.some((id) => !mongoose.isValidObjectId(id))) {
-    throw httpError(400, "Every room_type_id must be a valid MongoDB ObjectId.");
+    throw httpError(400, "Every room_type_id must be a valid record ID.");
   }
   const uniqueIds = [...new Set(ids.map(String))];
   const count = await RoomType.countDocuments({
@@ -432,7 +432,7 @@ async function validateMealAllocationLink(propertyId, plan) {
     );
   }
   if (!mongoose.isValidObjectId(plan.meal_allocation_id)) {
-    throw httpError(400, "meal_allocation_id must be a valid MongoDB ObjectId.");
+    throw httpError(400, "meal_allocation_id must be a valid record ID.");
   }
   const allocation = await MealAllocation.findOne({
     _id: plan.meal_allocation_id,
@@ -458,7 +458,7 @@ async function validateDailyRateBatch(propertyId, plan, documents) {
 
   const roomTypeIds = [...new Set(documents.map((document) => String(document.room_type_id)))];
   if (roomTypeIds.some((id) => !mongoose.isValidObjectId(id))) {
-    throw httpError(400, "Every room_type_id must be a valid MongoDB ObjectId.");
+    throw httpError(400, "Every room_type_id must be a valid record ID.");
   }
   const roomTypeCount = await RoomType.countDocuments({
     property_id: propertyId,

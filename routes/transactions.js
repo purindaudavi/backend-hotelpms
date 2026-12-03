@@ -79,7 +79,7 @@ function requirePropertyId(req) {
 }
 
 function objectId(value, field) {
-  if (!mongoose.isValidObjectId(value)) throw httpError(400, `${field} must be a valid MongoDB ObjectId.`);
+  if (!mongoose.isValidObjectId(value)) throw httpError(400, `${field} must be a valid record ID.`);
   return new mongoose.Types.ObjectId(value);
 }
 

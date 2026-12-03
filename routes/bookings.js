@@ -1773,7 +1773,7 @@ function inTransaction(req, work) {
 
 function getAttachmentBucket() {
   if (mongoose.connection.readyState !== 1 || !mongoose.connection.db) {
-    throw new Error("MongoDB is not connected.");
+    throw new Error("Cloud connection is unavailable.");
   }
   return new mongoose.mongo.GridFSBucket(mongoose.connection.db, {
     bucketName: "reservation_attachments"
