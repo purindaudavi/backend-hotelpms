@@ -126,6 +126,21 @@ test("Owner/Admin search authenticates and scopes searches, recent references an
     assert.equal(payload.groups[0].key, "recent");
     assert.deepEqual(payload.groups[0].items.map(item => `${item.kind}:${item.id}`), recent.slice(0, 4));
   });
+  await t.test("latest=1 adds this hotel's newest reservations and invoices without repeats or private fields", async () => {
+    const payload = await (await request(owner, { latest: "1", recent: `reservation:${booking._id}` })).json();
+    assert.deepEqual(payload.groups.map(group => group.key), ["recent", "latest-reservation", "latest-invoice"]);
+    const latestReservations = payload.groups[1].items;
+    assert.equal(latestReservations.length, 5, "latest lists are bounded");
+    assert.ok(!latestReservations.some(item => item.id === String(booking._id)), "a recently opened record is not listed twice");
+    assert.deepEqual(payload.groups[2].items.map(item => item.id), [String(invoice._id)]);
+    const raw = JSON.stringify(payload);
+    for (const privateValue of ["PRIVATE_NOTE", "PRIVATE_DOCUMENT", "RES-FOREIGN", "RES-DELETED", String(foreignInvoice._id)]) assert.ok(!raw.includes(privateValue), privateValue);
+    const withoutRecent = await (await request(admin, { latest: "1" })).json();
+    assert.deepEqual(withoutRecent.groups.map(group => group.key), ["latest-reservation", "latest-invoice"]);
+    assert.ok(withoutRecent.groups[0].items.some(item => item.id === String(booking._id)));
+    for (const latest of ["yes", "0"]) assert.equal((await request(owner, { latest })).status, 400);
+    for (const actor of [frontDesk, outsider]) assert.equal((await request(actor, { latest: "1" })).status, 403);
+  });
   await t.test("empty and one-character requests avoid scanning records; patterns are literal", async () => {
     const before = queries.length;
     for (const q of ["", "A"]) assert.deepEqual(await (await request(owner, { q })).json(), { groups: [] });

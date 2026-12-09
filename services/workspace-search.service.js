@@ -4,7 +4,8 @@ const Invoice = require("../db_models/invoice.model");
 const RoomType = require("../db_models/rooms.model");
 
 const RESULT_LIMIT = 5;
-const RECENT_LIMIT = 8;
+const RECENT_LIMIT = 3;
+const LATEST_LIMIT = 3;
 const KINDS = ["reservation", "guest", "invoice", "room"];
 const fields = {
   reservation: "_id reservation_no booking_reference booker.name check_in check_out rooms.room_number status",
@@ -15,17 +16,19 @@ const models = { reservation: Reservation, guest: Guest, invoice: Invoice };
 
 function input(query) {
   if ((query.q !== undefined && typeof query.q !== "string") ||
-      (query.recent !== undefined && typeof query.recent !== "string")) throw badInput();
+      (query.recent !== undefined && typeof query.recent !== "string") ||
+      (query.latest !== undefined && query.latest !== "1")) throw badInput();
   const q = (query.q || "").trim();
   if (q.length > 100 || (query.recent || "").length > 450) throw badInput();
   const recent = [...new Set((query.recent || "").split(",").filter(Boolean))];
   if (recent.length > RECENT_LIMIT || recent.some(key => !/^(reservation|guest|invoice|room):[a-f\d]{24}$/i.test(key))) throw badInput();
-  return { q, recent };
+  // latest=1 asks for the newest reservations and invoices when nothing is typed.
+  return { q, recent, latest: query.latest === "1" };
 }
 
 async function searchWorkspace(propertyId, query) {
-  const { q, recent } = input(query);
-  if (q.length === 1 || (!q && !recent.length)) return { groups: [] };
+  const { q, recent, latest } = input(query);
+  if (q.length === 1 || (!q && !recent.length && !latest)) return { groups: [] };
   const pattern = q ? new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") : null;
   const matchFields = {
     reservation: ["reservation_no", "booking_reference", "booker.name", "booker.phone", "booker.email", "rooms.room_number"],
@@ -46,10 +49,31 @@ async function searchWorkspace(propertyId, query) {
   }));
   if (!q) {
     const byKey = new Map(results.flat().map(item => [`${item.kind}:${item.id}`, item]));
-    return { groups: [{ key: "recent", label: "Recently opened", items: recent.map(key => byKey.get(key)).filter(Boolean) }] };
+    const opened = recent.map(key => byKey.get(key)).filter(Boolean);
+    const groups = recent.length ? [{ key: "recent", label: "Recently opened", items: opened }] : [];
+    if (latest) {
+      // Leave out records already under "Recently opened": the popup selects rows by kind:id,
+      // so the same record twice would break arrow-key navigation.
+      const shown = new Set(opened.map(item => `${item.kind}:${item.id}`));
+      const [reservations, invoices] = await Promise.all(["reservation", "invoice"].map(kind => latestRecords(propertyId, kind, LATEST_LIMIT + shown.size)));
+      for (const [key, label, items] of [["latest-reservation", "Recent reservations", reservations], ["latest-invoice", "Recent invoices", invoices]]) {
+        const fresh = items.filter(item => !shown.has(`${item.kind}:${item.id}`)).slice(0, LATEST_LIMIT);
+        if (fresh.length) groups.push({ key, label, items: fresh });
+      }
+    }
+    return { groups };
   }
   const labels = ["Reservations", "Guests", "Invoices", "Rooms"];
   return { groups: results.map((items, index) => ({ key: KINDS[index], label: labels[index], items })).filter(group => group.items.length) };
+}
+
+// Newest reservations or invoices of this property, newest first.
+async function latestRecords(propertyId, kind, limit) {
+  const filter = { property_id: propertyId };
+  if (kind === "reservation") filter.deleted_at = { $exists: false };
+  const records = await models[kind].find(filter).select(fields[kind])
+    .sort({ created_at: -1, _id: -1 }).limit(limit).lean();
+  return records.map(record => result(kind, record));
 }
 
 async function rooms(propertyId, pattern, ids, limit) {
