@@ -109,6 +109,7 @@ app.use("/api/notifications", notificationRoutes);
 app.use("/api/financial-targets", financialTargetRoutes);
 app.use("/api/finance", financeRoutes);
 app.use("/api/activity-logs", require("./routes/activity-logs"));
+app.use("/api/search", require("./routes/workspace-search"));
 
 app.use((error, _req, res, _next) => {
   const status = Number(error?.statusCode || error?.status || 500);
