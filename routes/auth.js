@@ -193,6 +193,8 @@ router.post("/login", async (req, res) => {
     });
 
     const refreshToken = jwt.sign({ id: user._id }, process.env.JWT_SECRET_REFRESH, {
+      // Sign-ins in the same second share JWT timestamps but need independent sessions.
+      jwtid: crypto.randomUUID(),
       expiresIn: "7d"
     });
 
