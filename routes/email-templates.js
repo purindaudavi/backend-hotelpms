@@ -4,6 +4,7 @@ const EmailTemplate = require("../db_models/email-template.model");
 const { EmailTemplateSettings, EMAIL_CATEGORIES } = require("../db_models/email-template.model");
 const { actorFromRequest } = require("../services/booking-audit.service");
 const { serializeDefaults, serializeTemplate } = require("../services/email-template.service");
+const { hotelTemplateVariables } = require("../services/hotel-email.service");
 
 const router = express.Router();
 
@@ -16,7 +17,8 @@ router.get("/", asyncHandler(async (req, res) => {
   return res.status(200).json({
     settings: { useDefaultTemplates: settings?.use_default_templates !== false },
     templates: templates.map(serializeTemplate),
-    defaults: serializeDefaults()
+    defaults: serializeDefaults(),
+    previewVariables: hotelTemplateVariables(req.authorizedProperty)
   });
 }));
 

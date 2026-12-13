@@ -9,7 +9,7 @@ const DEFAULT_EMAIL_TEMPLATES = {
     "Reservation details",
     "Check-in: {{checkInDate}}\nCheck-out: {{checkOutDate}}\nDuration: {{nights}}\nRooms: {{roomsCount}}\nPayment: {{payment}}\nTotal: {{currency}} {{totalAmount}}\nSpecial requests: {{specialRequests}}",
     "Sign-off",
-    "We look forward to welcoming you! If you have any questions, contact {{hotelName}} at {{hotelPhone}}."
+    "We look forward to welcoming you! If you have any questions, contact {{hotelName}} at {{hotelContact}}."
   ),
   "check-in": defaultTemplate(
     "Check-in Information",
@@ -18,7 +18,7 @@ const DEFAULT_EMAIL_TEMPLATES = {
     "Your stay details",
     "Reservation: {{reservationNo}}\nCheck-in: {{checkInDate}}\nCheck-out: {{checkOutDate}}\nNights: {{nights}}\nRooms: {{roomsCount}}\nTime and location: {{timeLocation}}\nWi-Fi network: {{wifiName}}\nWi-Fi password: {{wifiPassword}}\nSpecial requests: {{specialRequests}}",
     "Welcome to {{hotelName}}",
-    "If you need assistance during your stay, contact our hotel at {{hotelPhone}}."
+    "If you need assistance during your stay, contact our hotel at {{hotelContact}}."
   ),
   "check-out": defaultTemplate(
     "Check-out Information",
@@ -27,7 +27,7 @@ const DEFAULT_EMAIL_TEMPLATES = {
     "Your completed stay",
     "Reservation: {{reservationNo}}\nCheck-in: {{checkInDate}}\nCheck-out: {{checkOutDate}}\nDuration: {{nights}}\nFinal total: {{currency}} {{totalAmount}}\nPayment: {{payment}}",
     "We would love to welcome you again",
-    "For future reservations, contact {{hotelName}} at {{hotelPhone}}."
+    "For future reservations, contact {{hotelName}} at {{hotelContact}}."
   ),
   cancellation: defaultTemplate(
     "Cancellation Information",
@@ -36,7 +36,7 @@ const DEFAULT_EMAIL_TEMPLATES = {
     "Cancelled reservation details",
     "Reservation: {{reservationNo}}\nOriginal check-in: {{checkInDate}}\nOriginal check-out: {{checkOutDate}}\nRooms: {{roomsCount}}\nBooking source: {{bookingSource}}\nPayment: {{payment}}",
     "Need help with this cancellation?",
-    "Contact {{hotelName}} at {{hotelPhone}} if you have any questions."
+    "Contact {{hotelName}} at {{hotelContact}} if you have any questions."
   ),
   reminder: defaultTemplate(
     "Reminder Information",
@@ -45,7 +45,7 @@ const DEFAULT_EMAIL_TEMPLATES = {
     "Upcoming reservation",
     "Reservation: {{reservationNo}}\nCheck-in: {{checkInDate}}\nCheck-out: {{checkOutDate}}\nNights: {{nights}}\nRooms: {{roomsCount}}\nBalance / payment: {{payment}}\nSpecial requests: {{specialRequests}}",
     "We look forward to welcoming you",
-    "For changes or questions, contact {{hotelName}} at {{hotelPhone}}."
+    "For changes or questions, contact {{hotelName}} at {{hotelContact}}."
   ),
   "no-show": defaultTemplate(
     "No-show Notice - {{reservationNo}}",
@@ -54,7 +54,7 @@ const DEFAULT_EMAIL_TEMPLATES = {
     "Reservation details",
     "Reservation: {{reservationNo}}\nScheduled check-in: {{checkInDate}}\nScheduled check-out: {{checkOutDate}}\nRooms: {{roomsCount}}\nTotal: {{currency}} {{totalAmount}}\nPayment status: {{payment}}",
     "Please contact us",
-    "If this is incorrect or you need help, contact {{hotelName}} at {{hotelPhone}}."
+    "If this is incorrect or you need help, contact {{hotelName}} at {{hotelContact}}."
   ),
   general: defaultTemplate(
     "{{subject}}",
@@ -63,31 +63,32 @@ const DEFAULT_EMAIL_TEMPLATES = {
     "Message",
     "{{message}}",
     "Kind regards",
-    "{{hotelName}} - {{hotelPhone}}"
+    "{{hotelName}} - {{hotelContact}}"
   )
 };
 
-async function resolveEmailTemplate({ propertyId, category, variables, fallbackHtml, fallbackSubject }) {
-  if (!propertyId) return { html: fallbackHtml, subject: fallbackSubject, source: "default" };
-
+async function resolveEmailTemplate({ propertyId, category, variables = {} }) {
+  const builtIn = DEFAULT_EMAIL_TEMPLATES[category];
+  if (!builtIn) throw Object.assign(new Error("Unknown email category."), { statusCode: 400 });
+  const render = (template, source) => ({
+    html: renderCustomTemplate({ ...template, category }, variables),
+    text: renderTemplateText(template, variables),
+    subject: renderSubject(template.subject, variables) || renderSubject(builtIn.subject, variables),
+    source
+  });
+  if (!propertyId) return render(builtIn, "default");
   const settings = await EmailTemplateSettings.findOne({ property_id: propertyId }).lean();
-  if (!settings || settings.use_default_templates !== false) {
-    return { html: fallbackHtml, subject: fallbackSubject, source: "default" };
-  }
+  if (!settings || settings.use_default_templates !== false) return render(builtIn, "default");
+  const template = await EmailTemplate.findOne({ property_id: propertyId, category, active: true })
+    .sort({ updated_at: -1 }).lean();
+  if (!template) return render(builtIn, "default-fallback");
+  return { ...render(template, "custom"), templateId: String(template._id) };
+}
 
-  const template = await EmailTemplate.findOne({
-    property_id: propertyId,
-    category,
-    active: true
-  }).sort({ updated_at: -1 }).lean();
-
-  if (!template) return { html: fallbackHtml, subject: fallbackSubject, source: "default-fallback" };
-  return {
-    html: renderCustomTemplate(template, variables),
-    subject: renderSubject(template.subject, variables) || fallbackSubject,
-    source: "custom",
-    templateId: String(template._id)
-  };
+function renderTemplateText(template, variables = {}) {
+  return template.blocks.map((block) => [
+    renderText(block.title, variables), renderText(block.content, variables)
+  ].filter(Boolean).join("\n")).join("\n\n");
 }
 
 function renderCustomTemplate(template, variables = {}) {
@@ -184,6 +185,7 @@ function escapeHtml(value) {
 module.exports = {
   DEFAULT_EMAIL_TEMPLATES,
   renderCustomTemplate,
+  renderTemplateText,
   renderText,
   resolveEmailTemplate,
   serializeDefaults,
