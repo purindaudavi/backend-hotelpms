@@ -46,7 +46,8 @@ test("Owner/Admin search authenticates and scopes searches, recent references an
     check_in: new Date("2026-12-09"), check_out: new Date("2026-12-11"), status: "checked_in", internal_remarks: "PRIVATE_NOTE", occupants: [{ passport: "PRIVATE_DOCUMENT" }] };
   const foreignBooking = { ...booking, _id: id(), property_id: "search-two", reservation_no: "RES-FOREIGN" };
   const deletedBooking = { ...booking, _id: id(), reservation_no: "RES-DELETED", deleted_at: new Date() };
-  const bookings = [booking, foreignBooking, deletedBooking, ...Array.from({ length: 8 }, (_, i) => ({ ...booking, _id: id(), reservation_no: `RES-EXTRA-${i}` }))];
+  const extraBookings = Array.from({ length: 8 }, (_, i) => ({ ...booking, _id: id(), reservation_no: `RES-EXTRA-${i}` }));
+  const bookings = [booking, foreignBooking, deletedBooking, ...extraBookings];
   const guest = { _id: id(), property_id: "search-one", name: "Asha Perera", email: "asha@example.test", phone: "0771234567", country: "Sri Lanka", documents: "PRIVATE_DOCUMENT" };
   const foreignGuest = { ...guest, _id: id(), property_id: "search-two" };
   const guests = [guest, foreignGuest, { ...guest, _id: id(), name: "Dot .* Guest", email: "dot@example.test" }];
@@ -119,10 +120,30 @@ test("Owner/Admin search authenticates and scopes searches, recent references an
       assert.equal(rooms[0].meta, "Dirty");
     }
   });
+  await t.test("reopening an empty search after four or eight selections preserves history order", async () => {
+    const history = extraBookings.map(record => `reservation:${record._id}`).reverse();
+    for (const [actor, count] of [[owner, 4], [admin, 8]]) {
+      const recent = history.slice(0, count);
+      const response = await request(actor, { q: "", latest: "1", recent: recent.join(",") });
+      assert.equal(response.status, 200);
+      const { groups } = await response.json();
+      assert.deepEqual(groups.map(group => group.key), ["recent", "latest-reservation", "latest-invoice"]);
+      assert.deepEqual(groups[0].items.map(item => `${item.kind}:${item.id}`), recent);
+      const keys = groups.flatMap(group => group.items.map(item => `${item.kind}:${item.id}`));
+      assert.equal(new Set(keys).size, keys.length, "latest suggestions must not repeat opened records");
+    }
+    const repeated = await request(owner, { recent: [...history, history[0]].join(",") });
+    assert.equal(repeated.status, 200);
+    assert.equal((await repeated.json()).groups[0].items.length, 8);
+    const tooMany = [...history, `reservation:${booking._id}`];
+    assert.equal((await request(owner, { recent: tooMany.join(",") })).status, 400);
+  });
   await t.test("recent references are rechecked for property scope, deletion and requested order", async () => {
     const recent = [`invoice:${invoice._id}`, `reservation:${booking._id}`, `guest:${guest._id}`, `room:${room._id}`,
       `reservation:${deletedBooking._id}`, `reservation:${foreignBooking._id}`, `room:${foreignRoom._id}`, `room:${inactiveRoom._id}`];
-    const payload = await (await request(owner, { recent: recent.join(",") })).json();
+    const response = await request(owner, { recent: recent.join(",") });
+    assert.equal(response.status, 200);
+    const payload = await response.json();
     assert.equal(payload.groups[0].key, "recent");
     assert.deepEqual(payload.groups[0].items.map(item => `${item.kind}:${item.id}`), recent.slice(0, 4));
   });

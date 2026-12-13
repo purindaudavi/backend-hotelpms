@@ -4,8 +4,9 @@ const Invoice = require("../db_models/invoice.model");
 const RoomType = require("../db_models/rooms.model");
 
 const RESULT_LIMIT = 5;
-const RECENT_LIMIT = 3;
-const LATEST_LIMIT = 3;
+// Match the history saved per account and hotel by the PMS search dialog.
+const RECENT_LIMIT = 8;
+const LATEST_LIMIT = 5;
 const KINDS = ["reservation", "guest", "invoice", "room"];
 const fields = {
   reservation: "_id reservation_no booking_reference booker.name check_in check_out rooms.room_number status",
