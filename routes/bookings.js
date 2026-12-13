@@ -153,7 +153,7 @@ router.post("/reservations", asyncHandler(async (req, res) => {
       created_by: actor,
       updated_by: actor
     });
-    applyFields(reservation, req.body || {}, RESERVATION_EDIT_FIELDS);
+    applyReservationFields(reservation, req.body || {});
 
     const initialStatus = normalizeEnum(req.body?.status);
     if (initialStatus) {
@@ -324,7 +324,7 @@ router.patch("/reservations/:reservationId", asyncHandler(async (req, res) => {
     }
 
     const before = record.toObject({ virtuals: false });
-    applyFields(record, req.body || {}, RESERVATION_EDIT_FIELDS);
+    applyReservationFields(record, req.body || {});
     preserveAssignmentMetadata(before, record);
     await enforceFrontDeskBookingRules({ role: req.propertyRole, reservation: record, previous: before, session });
     record.updated_by = actor;
@@ -1299,6 +1299,7 @@ router.post("/business-blocks/:blockId/allocations/:allocationId/reservations", 
       updated_by: actor
     });
 
+    record.financial_summary.paid_total = 0;
     await applyReservationMealAllocationSnapshots({
       reservation: record,
       requireConfigured: true,
@@ -1746,6 +1747,20 @@ function getPropertyId(req) {
     req.body?.property_id ||
     ""
   ).trim();
+}
+
+function applyReservationFields(target, payload) {
+  // Receipts, payment voids and refunds own this value. An old editor must
+  // preserve the current total read inside the property's transaction.
+  const editable = { ...payload };
+  if (Object.prototype.hasOwnProperty.call(editable, "financial_summary")) {
+    const summary = editable.financial_summary;
+    if (!summary || typeof summary !== "object" || Array.isArray(summary)) {
+      throw badRequest("financial_summary must be an object.");
+    }
+    editable.financial_summary = { ...summary, paid_total: target.financial_summary?.paid_total ?? 0 };
+  }
+  applyFields(target, editable, RESERVATION_EDIT_FIELDS);
 }
 
 function applyFields(target, payload, fields) {
